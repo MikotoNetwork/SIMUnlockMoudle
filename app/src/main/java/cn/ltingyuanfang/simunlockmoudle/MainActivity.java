@@ -62,6 +62,9 @@ public class MainActivity extends Activity {
     private static final String LAUNCHER_ALIAS_CLASS =
             "cn.ltingyuanfang.simunlockmoudle.MainActivityAlias";
 
+    // Noto Sans SC 可变字体路径（位于 app/src/main/assets/fonts/）
+    private static final String FONT_VARIABLE_PATH = "fonts/NotoSansSC-VariableFont_wght.ttf";
+
     private XposedService xposedService;
     private final List<SlotRow> slotRows = new ArrayList<>();
 
@@ -69,6 +72,10 @@ public class MainActivity extends Activity {
     private TextView statusTitle;
     private TextView statusSubtitle;
     private Button saveButton;
+
+    // 字体实例
+    private Typeface fontRegular;
+    private Typeface fontBold;
 
     // 主题色板
     private boolean isDark;
@@ -87,6 +94,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        initFonts();
         initThemeColors();
 
         ActionBar actionBar = getActionBar();
@@ -121,6 +129,20 @@ public class MainActivity extends Activity {
                 }
             }
         });
+    }
+
+    private void initFonts() {
+        try {
+            fontRegular = new Typeface.Builder(getAssets(), FONT_VARIABLE_PATH)
+                    .setFontVariationSettings("'wght' 400")
+                    .build();
+            fontBold = new Typeface.Builder(getAssets(), FONT_VARIABLE_PATH)
+                    .setFontVariationSettings("'wght' 700")
+                    .build();
+        } catch (Throwable ignored) {
+            fontRegular = Typeface.DEFAULT;
+            fontBold = Typeface.DEFAULT_BOLD;
+        }
     }
 
     private void initThemeColors() {
@@ -179,13 +201,14 @@ public class MainActivity extends Activity {
         TextView title = new TextView(this);
         title.setText("SIM 自动解锁");
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(fontBold);
         title.setTextColor(colorTextPrimary);
         root.addView(title);
 
         TextView subtitle = new TextView(this);
         subtitle.setText("LSPosed API 102 · 本地硬件特征加密");
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        subtitle.setTypeface(fontRegular);
         subtitle.setTextColor(colorTextSecondary);
         subtitle.setPadding(0, dp(4), 0, dp(20));
         root.addView(subtitle);
@@ -204,7 +227,7 @@ public class MainActivity extends Activity {
         saveButton.setText("加密保存配置");
         saveButton.setAllCaps(false);
         saveButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        saveButton.setTypeface(Typeface.DEFAULT_BOLD);
+        saveButton.setTypeface(fontBold);
         saveButton.setTextColor(Color.WHITE);
         saveButton.setBackground(createRippleDrawable(colorAccent, dp(14)));
         saveButton.setStateListAnimator(null);
@@ -223,6 +246,7 @@ public class MainActivity extends Activity {
         TextView footer = new TextView(this);
         footer.setText("安全提示：PIN 码仅在本地通过 AES-256-GCM 加密存储且永不输出至日志；每次开机每个卡槽严格仅尝试解锁一次，以防误填触发 PUK 锁。");
         footer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        footer.setTypeface(fontRegular);
         footer.setLineSpacing(dp(4), 1f);
         footer.setTextColor(colorTextSecondary);
         footer.setPadding(dp(4), dp(8), dp(4), 0);
@@ -249,12 +273,13 @@ public class MainActivity extends Activity {
 
         statusTitle = new TextView(this);
         statusTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        statusTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        statusTitle.setTypeface(fontBold);
         statusTitle.setTextColor(colorTextPrimary);
         textBox.addView(statusTitle);
 
         statusSubtitle = new TextView(this);
         statusSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        statusSubtitle.setTypeface(fontRegular);
         statusSubtitle.setTextColor(colorTextSecondary);
         statusSubtitle.setPadding(0, dp(2), 0, 0);
         textBox.addView(statusSubtitle);
@@ -274,13 +299,14 @@ public class MainActivity extends Activity {
         TextView label = new TextView(this);
         label.setText("SIM " + (slotIndex + 1));
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        label.setTypeface(Typeface.DEFAULT_BOLD);
+        label.setTypeface(fontBold);
         label.setTextColor(colorTextPrimary);
         header.addView(label);
 
         TextView badge = new TextView(this);
         badge.setText("未配置");
         badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        badge.setTypeface(fontRegular);
         badge.setPadding(dp(8), dp(2), dp(8), dp(2));
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -294,6 +320,7 @@ public class MainActivity extends Activity {
         TextView clearBtn = new TextView(this);
         clearBtn.setText("清除");
         clearBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        clearBtn.setTypeface(fontRegular);
         clearBtn.setTextColor(colorDanger);
         clearBtn.setPadding(dp(8), dp(4), dp(4), dp(4));
         clearBtn.setVisibility(View.GONE);
@@ -320,11 +347,13 @@ public class MainActivity extends Activity {
         input.setBackground(null);
         input.setSingleLine(true);
         input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        input.setTypeface(fontRegular);
         inputBox.addView(input, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
 
         TextView toggleVis = new TextView(this);
         toggleVis.setText("显示");
         toggleVis.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        toggleVis.setTypeface(fontRegular);
         toggleVis.setTextColor(colorAccent);
         toggleVis.setPadding(dp(8), dp(6), dp(6), dp(6));
         final boolean[] visible = {false};
@@ -333,6 +362,7 @@ public class MainActivity extends Activity {
             input.setInputType(visible[0]
                     ? InputType.TYPE_CLASS_NUMBER
                     : (InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD));
+            input.setTypeface(fontRegular);
             input.setSelection(input.getText().length());
             toggleVis.setText(visible[0] ? "隐藏" : "显示");
         });
@@ -355,13 +385,14 @@ public class MainActivity extends Activity {
         TextView title = new TextView(this);
         title.setText("隐藏桌面图标");
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(fontBold);
         title.setTextColor(colorTextPrimary);
         textBox.addView(title);
 
         TextView desc = new TextView(this);
         desc.setText("隐藏后仍可在 LSPosed 管理器中点击模块打开本页");
         desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        desc.setTypeface(fontRegular);
         desc.setTextColor(colorTextSecondary);
         desc.setPadding(0, dp(2), dp(12), 0);
         textBox.addView(desc);
