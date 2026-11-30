@@ -18,7 +18,9 @@ package cn.ltingyuanfang.simunlockmoudle;
 import android.app.ActionBar;
 import android.app.Activity;
 import android.content.ComponentName;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
@@ -26,6 +28,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.telephony.TelephonyManager;
@@ -55,12 +58,14 @@ import io.github.libxposed.service.XposedServiceHelper;
 /**
  * 模块配置主界面（自适应深浅色模式、单双卡独立卡片、支持隐藏/恢复桌面图标）
  * @author 猫薄荷与风
- * @version 1.2
+ * @version 1.3
  */
 public class MainActivity extends Activity {
 
     private static final String LAUNCHER_ALIAS_CLASS =
             "cn.ltingyuanfang.simunlockmoudle.MainActivityAlias";
+    private static final String HOMEPAGE_URL = "https://sim.ltingyuanfang.cn/";
+    private static final String GITHUB_URL = "https://github.com/MikotoNetwork/SIMUnlockMoudle";
 
     private XposedService xposedService;
     private final List<SlotRow> slotRows = new ArrayList<>();
@@ -219,13 +224,16 @@ public class MainActivity extends Activity {
         // 桌面图标显示控制卡片
         root.addView(buildLauncherIconCard());
 
+        // 关于与项目主页卡片
+        root.addView(buildAboutCard());
+
         // 底部安全提示
         TextView footer = new TextView(this);
         footer.setText("安全提示：PIN 码仅在本地通过 AES-256-GCM 加密存储且永不输出至日志；每次开机每个卡槽严格仅尝试解锁一次，以防误填触发 PUK 锁。");
         footer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         footer.setLineSpacing(dp(4), 1f);
         footer.setTextColor(colorTextSecondary);
-        footer.setPadding(dp(4), dp(8), dp(4), 0);
+        footer.setPadding(dp(4), dp(4), dp(4), 0);
         root.addView(footer);
 
         scrollView.addView(root);
@@ -256,7 +264,7 @@ public class MainActivity extends Activity {
         statusSubtitle = new TextView(this);
         statusSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         statusSubtitle.setTextColor(colorTextSecondary);
-        statusSubtitle.setPadding(0, dp(2), 0, 0);
+        statusSubtitle.setPadding(0, dp(4), 0, 0);
         textBox.addView(statusSubtitle);
 
         card.addView(textBox);
@@ -369,7 +377,7 @@ public class MainActivity extends Activity {
         desc.setText("隐藏后仍可在 LSPosed 管理器中点击模块打开本页");
         desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         desc.setTextColor(colorTextSecondary);
-        desc.setPadding(0, dp(2), dp(12), 0);
+        desc.setPadding(0, dp(4), dp(12), 0);
         textBox.addView(desc);
 
         card.addView(textBox, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -387,6 +395,109 @@ public class MainActivity extends Activity {
         card.addView(hideSwitch);
 
         return card;
+    }
+
+    private View buildAboutCard() {
+        LinearLayout card = createCardLayout();
+        card.setOrientation(LinearLayout.VERTICAL);
+
+        // 标题与版本徽章
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView title = new TextView(this);
+        title.setText("关于模块");
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        title.setTypeface(title.getTypeface(), Typeface.BOLD);
+        title.setTextColor(colorTextPrimary);
+        header.addView(title);
+
+        TextView versionBadge = new TextView(this);
+        versionBadge.setText(getAppVersionName());
+        versionBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        versionBadge.setTextColor(colorTextSecondary);
+        versionBadge.setBackground(createRoundedDrawable(colorInputBg, colorBorder, dp(1), dp(6)));
+        versionBadge.setPadding(dp(8), dp(4), dp(8), dp(4));
+        LinearLayout.LayoutParams verLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        verLp.leftMargin = dp(8);
+        versionBadge.setLayoutParams(verLp);
+        header.addView(versionBadge);
+
+        card.addView(header);
+
+        // 作者与开源协议信息
+        TextView meta = new TextView(this);
+        meta.setText("开发者：猫薄荷与风 · MikotoNetwork\n协议：Apache 2.0 · 字体：Noto Sans SC (SIL OFL 1.1)");
+        meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        meta.setLineSpacing(dp(4), 1f);
+        meta.setTextColor(colorTextSecondary);
+        meta.setPadding(0, dp(8), 0, dp(12));
+        card.addView(meta);
+
+        // 分割线
+        View divider = new View(this);
+        divider.setBackgroundColor(colorBorder);
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+        divLp.bottomMargin = dp(8);
+        divider.setLayoutParams(divLp);
+        card.addView(divider);
+
+        // 主页与源码入口
+        card.addView(createLinkRow("项目主页", "sim.ltingyuanfang.cn ↗", HOMEPAGE_URL));
+        card.addView(createLinkRow("GitHub 仓库", "MikotoNetwork/SIMUnlockMoudle ↗", GITHUB_URL));
+
+        return card;
+    }
+
+    private View createLinkRow(String label, String displayUrl, String targetUrl) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(8), dp(10), dp(8), dp(10));
+        row.setBackground(createItemRippleDrawable(dp(10)));
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setOnClickListener(v -> openUrl(targetUrl));
+
+        TextView labelTv = new TextView(this);
+        labelTv.setText(label);
+        labelTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        labelTv.setTextColor(colorTextPrimary);
+        row.addView(labelTv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView urlTv = new TextView(this);
+        urlTv.setText(displayUrl);
+        urlTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        urlTv.setTextColor(colorAccent);
+        row.addView(urlTv);
+
+        return row;
+    }
+
+    private void openUrl(String url) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            startActivity(intent);
+        } catch (Throwable t) {
+            Toast.makeText(this, "无法打开链接：" + url, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private String getAppVersionName() {
+        try {
+            PackageInfo info = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    ? getPackageManager().getPackageInfo(getPackageName(), PackageManager.PackageInfoFlags.of(0))
+                    : getPackageManager().getPackageInfo(getPackageName(), 0);
+            if (info != null && info.versionName != null && !info.versionName.isEmpty()) {
+                return "v" + info.versionName;
+            }
+        } catch (Throwable ignored) {
+        }
+        return "v1.0";
     }
 
     private boolean isLauncherIconHidden() {
@@ -578,6 +689,12 @@ public class MainActivity extends Activity {
     private RippleDrawable createRippleDrawable(int fillColor, int radiusPx) {
         GradientDrawable content = createRoundedDrawable(fillColor, Color.TRANSPARENT, 0, radiusPx);
         return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), content, content);
+    }
+
+    private RippleDrawable createItemRippleDrawable(int radiusPx) {
+        int rippleColor = isDark ? 0x1AFFFFFF : 0x14000000;
+        GradientDrawable mask = createRoundedDrawable(Color.WHITE, Color.TRANSPARENT, 0, radiusPx);
+        return new RippleDrawable(ColorStateList.valueOf(rippleColor), null, mask);
     }
 
     private int dp(int value) {
