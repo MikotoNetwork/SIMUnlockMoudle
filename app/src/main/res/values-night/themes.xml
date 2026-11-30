@@ -5,5 +5,8 @@
     <!-- <item name="colorPrimary">@color/my_light_primary</item> -->
   </style>
 
-  <style name="AppTheme" parent="Base.AppTheme" />
+  <style name="AppTheme" parent="Base.AppTheme">
+   <!-- 自定义字体，避免个性化字体导致的显示错误-->
+     <item name="android:fontFamily">@font/noto_sans_sc</item>
+  </style>
 </resources>

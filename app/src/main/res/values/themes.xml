@@ -8,5 +8,7 @@
   <style name="AppTheme" parent="Base.AppTheme">
    <!-- 自定义字体，避免个性化字体导致的显示错误-->
      <item name="android:fontFamily">@font/noto_sans_sc</item>
+     <!-- 修复显示秃顶的问题-->
+     <item name="android:includeFontPadding">false</item>
   </style>
 </resources>

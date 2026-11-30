@@ -55,7 +55,7 @@ import io.github.libxposed.service.XposedServiceHelper;
 /**
  * 模块配置主界面（自适应深浅色模式、单双卡独立卡片、支持隐藏/恢复桌面图标）
  * @author 猫薄荷与风
- * @version 1.1
+ * @version 1.2
  */
 public class MainActivity extends Activity {
 
@@ -281,7 +281,7 @@ public class MainActivity extends Activity {
         TextView badge = new TextView(this);
         badge.setText("未配置");
         badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        badge.setPadding(dp(8), dp(2), dp(8), dp(2));
+        badge.setPadding(dp(8), dp(4), dp(8), dp(4));
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         badgeLp.leftMargin = dp(8);
@@ -320,6 +320,8 @@ public class MainActivity extends Activity {
         input.setTextColor(colorTextPrimary);
         input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         input.setBackground(null);
+        input.setPadding(0, 0, 0, 0);
+        input.setGravity(Gravity.CENTER_VERTICAL);
         input.setSingleLine(true);
         input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         input.setTypeface(appFont);
