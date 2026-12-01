@@ -24,41 +24,54 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.ImageDecoder;
+import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import android.telephony.TelephonyManager;
 import android.text.InputType;
+import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import cn.ltingyuanfang.simunlockmoudle.core.PinCrypto;
 import io.github.libxposed.service.XposedService;
 import io.github.libxposed.service.XposedServiceHelper;
 
 /**
- * 模块配置主界面（自适应深浅色模式、单双卡独立卡片、支持隐藏/恢复桌面图标）
+ * 模块配置主界面（自适应深浅色模式、单双卡独立卡片、自定义背景、支持隐藏/恢复桌面图标）
  * @author 猫薄荷与风
- * @version 1.3
+ * @version 1.4
  */
 public class MainActivity extends Activity {
 
@@ -67,13 +80,31 @@ public class MainActivity extends Activity {
     private static final String HOMEPAGE_URL = "https://sim.ltingyuanfang.cn/";
     private static final String GITHUB_URL = "https://github.com/MikotoNetwork/SIMUnlockMoudle";
 
-    private XposedService xposedService;
+    private static final int REQ_PICK_BG_IMAGE = 1001;
+    private static final String UI_PREFS_NAME = "ui_prefs";
+    private static final String KEY_BG_SCRIM_PERCENT = "bg_scrim_percent";
+    private static final int DEFAULT_BG_SCRIM_PERCENT = 45;
+    private static final String BG_IMAGE_FILE_NAME = "custom_bg.jpg";
+
+    private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
     private final List<SlotRow> slotRows = new ArrayList<>();
+    private final List<LinearLayout> cardLayouts = new ArrayList<>();
+
+    private XposedService xposedService;
 
     private View statusDot;
     private TextView statusTitle;
     private TextView statusSubtitle;
     private Button saveButton;
+
+    // 背景图片相关控件
+    private ImageView bgImageView;
+    private View bgScrimView;
+    private TextView bgDescView;
+    private TextView bgResetBtn;
+    private LinearLayout bgScrimControlBox;
+    private TextView bgScrimValueTv;
+    private int bgScrimPercent = DEFAULT_BG_SCRIM_PERCENT;
 
     // 主题色板
     private boolean isDark;
@@ -93,6 +124,8 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         initThemeColors();
+        bgScrimPercent = getSharedPreferences(UI_PREFS_NAME, MODE_PRIVATE)
+                .getInt(KEY_BG_SCRIM_PERCENT, DEFAULT_BG_SCRIM_PERCENT);
 
         ActionBar actionBar = getActionBar();
         if (actionBar != null) {
@@ -101,6 +134,7 @@ public class MainActivity extends Activity {
 
         setContentView(buildContentView());
         setupSystemBars();
+        loadSavedBackgroundAsync();
 
         XposedServiceHelper.registerListener(new XposedServiceHelper.OnServiceListener() {
             @Override
@@ -128,6 +162,23 @@ public class MainActivity extends Activity {
         });
     }
 
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        ioExecutor.shutdownNow();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_BG_IMAGE && resultCode == RESULT_OK && data != null) {
+            Uri uri = data.getData();
+            if (uri != null) {
+                saveAndApplyBackground(uri);
+            }
+        }
+    }
+
     private void initThemeColors() {
         int nightMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         isDark = (nightMode == Configuration.UI_MODE_NIGHT_YES);
@@ -151,34 +202,61 @@ public class MainActivity extends Activity {
             if (window == null) {
                 return;
             }
-            window.setStatusBarColor(colorBg);
-            window.setNavigationBarColor(colorBg);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                WindowInsetsController controller = window.getInsetsController();
-                if (controller != null) {
-                    int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                            | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                    controller.setSystemBarsAppearance(isDark ? 0 : mask, mask);
-                }
-            } else if (!isDark) {
-                View decor = window.getDecorView();
-                if (decor != null) {
-                    decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
-                }
+            window.setDecorFitsSystemWindows(false);
+            window.setStatusBarColor(Color.TRANSPARENT);
+            window.setNavigationBarColor(Color.TRANSPARENT);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.setNavigationBarContrastEnforced(false);
+            }
+            WindowInsetsController controller = window.getInsetsController();
+            if (controller != null) {
+                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                controller.setSystemBarsAppearance(isDark ? 0 : mask, mask);
             }
         } catch (Throwable ignored) {
         }
     }
 
     private View buildContentView() {
+        FrameLayout container = new FrameLayout(this);
+        container.setBackgroundColor(colorBg);
+
+        // 底层：自定义背景图
+        bgImageView = new ImageView(this);
+        bgImageView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        bgImageView.setVisibility(View.GONE);
+        container.addView(bgImageView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        // 中层：半透明可读性遮罩
+        bgScrimView = new View(this);
+        bgScrimView.setVisibility(View.GONE);
+        container.addView(bgScrimView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        // 顶层：可滚动内容区
         ScrollView scrollView = new ScrollView(this);
-        scrollView.setBackgroundColor(colorBg);
+        scrollView.setBackgroundColor(Color.TRANSPARENT);
         scrollView.setFillViewport(true);
-        scrollView.setFitsSystemWindows(true);
+        scrollView.setClipToPadding(false);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(20), dp(24), dp(20), dp(32));
+        final int basePadH = dp(20);
+        final int basePadTop = dp(24);
+        final int basePadBottom = dp(32);
+        root.setPadding(basePadH, basePadTop, basePadH, basePadBottom);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            Insets sysBars = insets.getInsets(WindowInsets.Type.systemBars());
+            v.setPadding(
+                    basePadH + sysBars.left,
+                    basePadTop + sysBars.top,
+                    basePadH + sysBars.right,
+                    basePadBottom + sysBars.bottom
+            );
+            return insets;
+        });
 
         // 顶部标题区
         TextView title = new TextView(this);
@@ -224,6 +302,9 @@ public class MainActivity extends Activity {
         // 桌面图标显示控制卡片
         root.addView(buildLauncherIconCard());
 
+        // 自定义背景设置卡片
+        root.addView(buildBackgroundCard());
+
         // 关于与项目主页卡片
         root.addView(buildAboutCard());
 
@@ -237,8 +318,12 @@ public class MainActivity extends Activity {
         root.addView(footer);
 
         scrollView.addView(root);
+        container.addView(scrollView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
         updateFrameworkStatus(false);
-        return scrollView;
+        updateBackgroundUiState(getBgImageFile().exists());
+        return container;
     }
 
     private View buildStatusCard() {
@@ -395,6 +480,270 @@ public class MainActivity extends Activity {
         card.addView(hideSwitch);
 
         return card;
+    }
+
+    private View buildBackgroundCard() {
+        LinearLayout card = createCardLayout();
+        card.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout textBox = new LinearLayout(this);
+        textBox.setOrientation(LinearLayout.VERTICAL);
+
+        TextView title = new TextView(this);
+        title.setText("页面背景图片");
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        title.setTypeface(title.getTypeface(), Typeface.BOLD);
+        title.setTextColor(colorTextPrimary);
+        textBox.addView(title);
+
+        bgDescView = new TextView(this);
+        bgDescView.setText("从相册选择图片作为自定义背景");
+        bgDescView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        bgDescView.setTextColor(colorTextSecondary);
+        bgDescView.setPadding(0, dp(4), dp(8), 0);
+        textBox.addView(bgDescView);
+
+        topRow.addView(textBox, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        bgResetBtn = new TextView(this);
+        bgResetBtn.setText("恢复默认");
+        bgResetBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        bgResetBtn.setTextColor(colorDanger);
+        bgResetBtn.setPadding(dp(8), dp(6), dp(8), dp(6));
+        bgResetBtn.setBackground(createItemRippleDrawable(dp(8)));
+        bgResetBtn.setVisibility(View.GONE);
+        bgResetBtn.setOnClickListener(v -> clearCustomBackground());
+        topRow.addView(bgResetBtn);
+
+        TextView pickBtn = new TextView(this);
+        pickBtn.setText("选择图片");
+        pickBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        pickBtn.setTypeface(pickBtn.getTypeface(), Typeface.BOLD);
+        pickBtn.setTextColor(colorAccent);
+        pickBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
+        pickBtn.setBackground(createItemRippleDrawable(dp(8)));
+        pickBtn.setOnClickListener(v -> launchImagePicker());
+        LinearLayout.LayoutParams pickLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        pickLp.leftMargin = dp(4);
+        pickBtn.setLayoutParams(pickLp);
+        topRow.addView(pickBtn);
+
+        card.addView(topRow);
+
+        // 遮罩浓度调节区（仅在设置了自定义背景时显示）
+        bgScrimControlBox = new LinearLayout(this);
+        bgScrimControlBox.setOrientation(LinearLayout.VERTICAL);
+        bgScrimControlBox.setVisibility(View.GONE);
+        LinearLayout.LayoutParams scrimBoxLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        scrimBoxLp.topMargin = dp(12);
+        bgScrimControlBox.setLayoutParams(scrimBoxLp);
+
+        View divider = new View(this);
+        divider.setBackgroundColor(colorBorder);
+        LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+        divLp.bottomMargin = dp(10);
+        divider.setLayoutParams(divLp);
+        bgScrimControlBox.addView(divider);
+
+        LinearLayout labelRow = new LinearLayout(this);
+        labelRow.setOrientation(LinearLayout.HORIZONTAL);
+        labelRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView scrimLabel = new TextView(this);
+        scrimLabel.setText("背景遮罩浓度");
+        scrimLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        scrimLabel.setTextColor(colorTextSecondary);
+        labelRow.addView(scrimLabel, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        bgScrimValueTv = new TextView(this);
+        bgScrimValueTv.setText(bgScrimPercent + "%");
+        bgScrimValueTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        bgScrimValueTv.setTextColor(colorTextPrimary);
+        labelRow.addView(bgScrimValueTv);
+        bgScrimControlBox.addView(labelRow);
+
+        SeekBar seekBar = new SeekBar(this);
+        seekBar.setMax(85);
+        seekBar.setProgress(bgScrimPercent);
+        seekBar.setProgressTintList(ColorStateList.valueOf(colorAccent));
+        seekBar.setThumbTintList(ColorStateList.valueOf(colorAccent));
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        sbLp.topMargin = dp(6);
+        seekBar.setLayoutParams(sbLp);
+        seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                bgScrimPercent = progress;
+                bgScrimValueTv.setText(progress + "%");
+                applyScrimAlpha();
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+                getSharedPreferences(UI_PREFS_NAME, MODE_PRIVATE)
+                        .edit()
+                        .putInt(KEY_BG_SCRIM_PERCENT, bgScrimPercent)
+                        .apply();
+            }
+        });
+        bgScrimControlBox.addView(seekBar);
+
+        card.addView(bgScrimControlBox);
+        return card;
+    }
+
+    private File getBgImageFile() {
+        return new File(getFilesDir(), BG_IMAGE_FILE_NAME);
+    }
+
+    private void launchImagePicker() {
+        try {
+            Intent intent = new Intent(MediaStore.ACTION_PICK_IMAGES);
+            intent.setType("image/*");
+            startActivityForResult(intent, REQ_PICK_BG_IMAGE);
+        } catch (Throwable ignored) {
+            try {
+                Intent fallback = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                fallback.addCategory(Intent.CATEGORY_OPENABLE);
+                fallback.setType("image/*");
+                startActivityForResult(fallback, REQ_PICK_BG_IMAGE);
+            } catch (Throwable e) {
+                Toast.makeText(this, "无法打开系统相册", Toast.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    private void saveAndApplyBackground(Uri uri) {
+        final DisplayMetrics dm = getResources().getDisplayMetrics();
+        final int maxDim = Math.max(1920, Math.max(dm.widthPixels, dm.heightPixels));
+
+        ioExecutor.execute(() -> {
+            try {
+                ImageDecoder.Source source = ImageDecoder.createSource(getContentResolver(), uri);
+                Bitmap bitmap = ImageDecoder.decodeBitmap(source, (decoder, info, src) -> {
+                    // 保存压缩必须使用软件位图
+                    decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                    int srcW = info.getSize().getWidth();
+                    int srcH = info.getSize().getHeight();
+                    if (srcW > maxDim || srcH > maxDim) {
+                        float scale = (float) maxDim / Math.max(srcW, srcH);
+                        decoder.setTargetSize(
+                                Math.max(1, Math.round(srcW * scale)),
+                                Math.max(1, Math.round(srcH * scale))
+                        );
+                    }
+                });
+
+                File targetFile = getBgImageFile();
+                File tempFile = new File(getFilesDir(), BG_IMAGE_FILE_NAME + ".tmp");
+                try (FileOutputStream fos = new FileOutputStream(tempFile)) {
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 90, fos);
+                    fos.flush();
+                }
+                if (targetFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    targetFile.delete();
+                }
+                if (!tempFile.renameTo(targetFile)) {
+                    throw new IllegalStateException("重命名背景缓存文件失败");
+                }
+
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        bgImageView.setImageBitmap(bitmap);
+                        updateBackgroundUiState(true);
+                        Toast.makeText(this, "已更新背景图片", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            } catch (Throwable t) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        Toast.makeText(this, "图片加载失败，请重试", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }
+        });
+    }
+
+    private void loadSavedBackgroundAsync() {
+        File bgFile = getBgImageFile();
+        if (!bgFile.exists()) {
+            return;
+        }
+        ioExecutor.execute(() -> {
+            try {
+                Bitmap bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(bgFile));
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        bgImageView.setImageBitmap(bitmap);
+                        updateBackgroundUiState(true);
+                    }
+                });
+            } catch (Throwable ignored) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        updateBackgroundUiState(false);
+                    }
+                });
+            }
+        });
+    }
+
+    private void clearCustomBackground() {
+        bgImageView.setImageDrawable(null);
+        updateBackgroundUiState(false);
+        ioExecutor.execute(() -> {
+            File bgFile = getBgImageFile();
+            if (bgFile.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                bgFile.delete();
+            }
+        });
+        Toast.makeText(this, "已恢复默认背景", Toast.LENGTH_SHORT).show();
+    }
+
+    private void updateBackgroundUiState(boolean hasCustomBg) {
+        bgImageView.setVisibility(hasCustomBg ? View.VISIBLE : View.GONE);
+        bgScrimView.setVisibility(hasCustomBg ? View.VISIBLE : View.GONE);
+        bgResetBtn.setVisibility(hasCustomBg ? View.VISIBLE : View.GONE);
+        bgScrimControlBox.setVisibility(hasCustomBg ? View.VISIBLE : View.GONE);
+        bgDescView.setText(hasCustomBg ? "已应用自定义相册背景" : "从相册选择图片作为自定义背景");
+        applyScrimAlpha();
+        applyCardBackgrounds(hasCustomBg);
+    }
+
+    private void applyScrimAlpha() {
+        int alpha = Math.round(bgScrimPercent * 2.55f);
+        int baseColor = isDark ? 0x000000 : 0xFFFFFF;
+        bgScrimView.setBackgroundColor(withAlpha(baseColor, alpha));
+    }
+
+    private void applyCardBackgrounds(boolean hasCustomBg) {
+        int cardFill = hasCustomBg
+                ? withAlpha(colorCard, isDark ? 0xD9 : 0xE3)
+                : colorCard;
+        int borderStroke = hasCustomBg
+                ? withAlpha(colorBorder, isDark ? 0xCC : 0xCC)
+                : colorBorder;
+        for (LinearLayout card : cardLayouts) {
+            card.setBackground(createRoundedDrawable(cardFill, borderStroke, dp(1), dp(16)));
+        }
+    }
+
+    private int withAlpha(int color, int alpha) {
+        return (color & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
     }
 
     private View buildAboutCard() {
@@ -666,6 +1015,7 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(12);
         card.setLayoutParams(lp);
+        cardLayouts.add(card);
         return card;
     }
 
