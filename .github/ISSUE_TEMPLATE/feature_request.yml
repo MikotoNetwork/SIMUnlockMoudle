@@ -1,0 +1,30 @@
+name: ✨ 功能建议
+description: 提出新功能构想或界面交互优化建议
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的新功能或改进
+      description: 简明描述您希望增加或优化的功能
+      placeholder: 例如：希望支持在模块界面中……
+    validations:
+      required: true
+
+  - type: textarea
+    id: motivation
+    attributes:
+      label: 使用场景与原因
+      description: 这个功能能解决什么痛点？
+      placeholder: 在什么场景下您会用到该功能？
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: 补充说明或参考方案
+      placeholder: 如有界面草图、技术思路或其他参考信息可贴在这里
+    validations:
+      required: false

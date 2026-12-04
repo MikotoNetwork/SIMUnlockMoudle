@@ -1,0 +1,104 @@
+name: 🐛 Bug 反馈
+description: 报告自动解锁失败、模块未激活、界面异常或兼容性问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **安全提醒**：请**切勿**在 Issue 描述、截图或附件中填写您的真实 SIM 卡 PIN 码。
+        > 本模块最低要求 **Android 13 (API 33)** 及支持 **LSPosed API 102** 的框架环境。
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: 提交前自查
+      description: 请确认您已完成以下基础排查
+      options:
+        - label: 已在 LSPosed 管理器中启用本模块，并勾选作用域「系统界面（SystemUI）」
+          required: true
+        - label: 已在模块主页保存对应卡槽的 PIN 码，并确认状态显示为「已加密保存」
+          required: true
+        - label: 设备系统为 Android 13 及以上，且已重启设备进行复现测试
+          required: true
+        - label: 已搜索现有 Issues，确认该问题尚未被重复提交
+          required: true
+
+  - type: input
+    id: module_version
+    attributes:
+      label: 模块版本
+      placeholder: 例如：v2.1 (versionCode 12)
+    validations:
+      required: true
+
+  - type: input
+    id: device_rom
+    attributes:
+      label: 设备型号与系统 ROM
+      placeholder: 例如：Xiaomi 14 / HyperOS 2.0 / Android 15
+    validations:
+      required: true
+
+  - type: input
+    id: framework
+    attributes:
+      label: Root 方案与 Xposed 框架版本
+      placeholder: 例如：KernelSU + LSPosed (API 102)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: sim_setup
+    attributes:
+      label: SIM 卡槽使用情况
+      options:
+        - 单卡（SIM 1 启用 PIN 锁）
+        - 双卡（仅单张卡启用 PIN 锁）
+        - 双卡（两张卡均启用 PIN 锁）
+        - 涉及 eSIM / 特殊卡槽
+    validations:
+      required: true
+
+  - type: dropdown
+    id: category
+    attributes:
+      label: 问题类型
+      options:
+        - 开机未自动解锁 / 解锁失败
+        - 主界面显示「模块未激活」
+        - PIN 码加密保存或清除失败
+        - 隐藏 / 恢复桌面图标异常
+        - 界面排版 / 字体 / 自定义背景异常
+        - 其他问题
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述与复现步骤
+      description: 请尽可能清晰地描述遇到的问题及触发条件
+      placeholder: |
+        1. 配置步骤：...
+        2. 实际表现：...
+        3. 预期表现：...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: LSPosed 模块日志
+      description: 请在 LSPosed 管理器中导出相关日志粘贴至下方（本模块不会在日志中输出明文 PIN 码）
+      render: shell
+    validations:
+      required: false
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 截图或补充说明
+      placeholder: 可直接拖入截图（注意遮挡隐私信息）
+    validations:
+      required: false
