@@ -44,6 +44,7 @@ import io.github.libxposed.api.XposedModule;
  * @author 猫薄荷与风
  * @see io.github.libxposed.api.XposedModule
  * @version 1.1
+ * @sine 1.0
  */
 public class SimUnlockModule extends XposedModule {
 

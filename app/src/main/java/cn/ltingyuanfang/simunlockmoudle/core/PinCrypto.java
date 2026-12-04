@@ -37,6 +37,8 @@ import javax.crypto.spec.SecretKeySpec;
  * @see javax.crypto.spec.GCMParameterSpec
  * @see javax.crypto.spec.PBEKeySpec
  * @see javax.crypto.spec.SecretKeySpec
+ * @sine 1.0
+ *@version 1.0
  */
 public final class PinCrypto {
 
