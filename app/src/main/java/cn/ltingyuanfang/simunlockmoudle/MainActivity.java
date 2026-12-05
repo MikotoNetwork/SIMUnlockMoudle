@@ -28,6 +28,8 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.ImageDecoder;
 import android.graphics.Insets;
+import android.graphics.RenderEffect;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -37,6 +39,7 @@ import android.os.Bundle;
 import android.provider.MediaStore;
 import android.telephony.TelephonyManager;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -69,10 +72,10 @@ import io.github.libxposed.service.XposedService;
 import io.github.libxposed.service.XposedServiceHelper;
 
 /**
- * 模块配置主界面（自适应深浅色模式、单双卡独立卡片、自定义背景、支持隐藏/恢复桌面图标）
+ * 模块配置主界面（自适应深浅色模式、单双卡独立卡片、自定义背景与模糊、支持隐藏/恢复桌面图标）
  * @author 猫薄荷与风
+ * @version 2.1
  * @sine 1.0
- * @version 1.4
  */
 public class MainActivity extends Activity {
 
@@ -84,7 +87,9 @@ public class MainActivity extends Activity {
     private static final int REQ_PICK_BG_IMAGE = 1001;
     private static final String UI_PREFS_NAME = "ui_prefs";
     private static final String KEY_BG_SCRIM_PERCENT = "bg_scrim_percent";
-    private static final int DEFAULT_BG_SCRIM_PERCENT = 45;
+    private static final String KEY_BG_BLUR_RADIUS = "bg_blur_radius";
+    private static final int DEFAULT_BG_SCRIM_PERCENT = 25;
+    private static final int DEFAULT_BG_BLUR_RADIUS = 12;
     private static final String BG_IMAGE_FILE_NAME = "custom_bg.jpg";
 
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
@@ -93,10 +98,12 @@ public class MainActivity extends Activity {
 
     private XposedService xposedService;
 
+    private LinearLayout headerBox;
     private View statusDot;
     private TextView statusTitle;
     private TextView statusSubtitle;
     private Button saveButton;
+    private TextView footerView;
 
     // 背景图片相关控件
     private ImageView bgImageView;
@@ -105,7 +112,9 @@ public class MainActivity extends Activity {
     private TextView bgResetBtn;
     private LinearLayout bgScrimControlBox;
     private TextView bgScrimValueTv;
+    private TextView bgBlurValueTv;
     private int bgScrimPercent = DEFAULT_BG_SCRIM_PERCENT;
+    private int bgBlurRadius = DEFAULT_BG_BLUR_RADIUS;
 
     // 主题色板
     private boolean isDark;
@@ -125,8 +134,9 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         initThemeColors();
-        bgScrimPercent = getSharedPreferences(UI_PREFS_NAME, MODE_PRIVATE)
-                .getInt(KEY_BG_SCRIM_PERCENT, DEFAULT_BG_SCRIM_PERCENT);
+        SharedPreferences uiPrefs = getSharedPreferences(UI_PREFS_NAME, MODE_PRIVATE);
+        bgScrimPercent = uiPrefs.getInt(KEY_BG_SCRIM_PERCENT, DEFAULT_BG_SCRIM_PERCENT);
+        bgBlurRadius = uiPrefs.getInt(KEY_BG_BLUR_RADIUS, DEFAULT_BG_BLUR_RADIUS);
 
         ActionBar actionBar = getActionBar();
         if (actionBar != null) {
@@ -245,8 +255,8 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         final int basePadH = dp(20);
-        final int basePadTop = dp(24);
-        final int basePadBottom = dp(32);
+        final int basePadTop = dp(20);
+        final int basePadBottom = dp(28);
         root.setPadding(basePadH, basePadTop, basePadH, basePadBottom);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             Insets sysBars = insets.getInsets(WindowInsets.Type.systemBars());
@@ -259,20 +269,28 @@ public class MainActivity extends Activity {
             return insets;
         });
 
-        // 顶部标题区
+        // 顶部标题区（启用背景图时自动套用半透明底衬，保证文字清晰）
+        headerBox = new LinearLayout(this);
+        headerBox.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams headerLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        headerLp.bottomMargin = dp(16);
+        headerBox.setLayoutParams(headerLp);
+
         TextView title = new TextView(this);
         title.setText("SIM 自动解锁");
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         title.setTypeface(title.getTypeface(), Typeface.BOLD);
         title.setTextColor(colorTextPrimary);
-        root.addView(title);
+        headerBox.addView(title);
 
         TextView subtitle = new TextView(this);
         subtitle.setText("LSPosed API 102 · 本地硬件特征加密");
-        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         subtitle.setTextColor(colorTextSecondary);
-        subtitle.setPadding(0, dp(4), 0, dp(20));
-        root.addView(subtitle);
+        subtitle.setPadding(0, dp(6), 0, 0);
+        headerBox.addView(subtitle);
+        root.addView(headerBox);
 
         // 模块激活状态卡片
         root.addView(buildStatusCard());
@@ -294,8 +312,8 @@ public class MainActivity extends Activity {
         saveButton.setStateListAnimator(null);
         LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
-        btnLp.topMargin = dp(8);
-        btnLp.bottomMargin = dp(16);
+        btnLp.topMargin = dp(4);
+        btnLp.bottomMargin = dp(14);
         saveButton.setLayoutParams(btnLp);
         saveButton.setOnClickListener(v -> savePins());
         root.addView(saveButton);
@@ -309,14 +327,13 @@ public class MainActivity extends Activity {
         // 关于与项目主页卡片
         root.addView(buildAboutCard());
 
-        // 底部安全提示
-        TextView footer = new TextView(this);
-        footer.setText("安全提示：PIN 码仅在本地通过 AES-256-GCM 加密存储且永不输出至日志；每次开机每个卡槽严格仅尝试解锁一次，以防误填触发 PUK 锁。");
-        footer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        footer.setLineSpacing(dp(4), 1f);
-        footer.setTextColor(colorTextSecondary);
-        footer.setPadding(dp(4), dp(4), dp(4), 0);
-        root.addView(footer);
+        // 底部安全提示（启用背景图时自动套用半透明底衬）
+        footerView = new TextView(this);
+        footerView.setText("安全提示：PIN 码仅在本地通过 AES-256-GCM 加密存储且永不输出至日志；每次开机每个卡槽严格仅尝试解锁一次，以防误填触发 PUK 锁。");
+        footerView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        footerView.setLineSpacing(dp(4), 1f);
+        footerView.setTextColor(colorTextSecondary);
+        root.addView(footerView);
 
         scrollView.addView(root);
         container.addView(scrollView, new FrameLayout.LayoutParams(
@@ -412,7 +429,7 @@ public class MainActivity extends Activity {
         input.setHint("输入 4-8 位 PIN 码（留空跳过）");
         input.setHintTextColor(colorTextSecondary);
         input.setTextColor(colorTextPrimary);
-        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         input.setBackground(null);
         input.setPadding(0, 0, 0, 0);
         input.setGravity(Gravity.CENTER_VERTICAL);
@@ -439,7 +456,7 @@ public class MainActivity extends Activity {
         inputBox.addView(toggleVis);
 
         card.addView(inputBox);
-        slotRows.add(new SlotRow(slotIndex, input, badge, clearBtn));
+        slotRows.add(new SlotRow(slotIndex, inputBox, input, badge, clearBtn));
         styleBadge(badge, false);
         return card;
     }
@@ -462,6 +479,7 @@ public class MainActivity extends Activity {
         TextView desc = new TextView(this);
         desc.setText("隐藏后仍可在 LSPosed 管理器中点击模块打开本页");
         desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        desc.setLineSpacing(dp(3), 1f);
         desc.setTextColor(colorTextSecondary);
         desc.setPadding(0, dp(4), dp(12), 0);
         textBox.addView(desc);
@@ -536,7 +554,7 @@ public class MainActivity extends Activity {
 
         card.addView(topRow);
 
-        // 遮罩浓度调节区（仅在设置了自定义背景时显示）
+        // 模糊与遮罩调节区（仅在设置了自定义背景时显示）
         bgScrimControlBox = new LinearLayout(this);
         bgScrimControlBox.setOrientation(LinearLayout.VERTICAL);
         bgScrimControlBox.setVisibility(View.GONE);
@@ -553,33 +571,84 @@ public class MainActivity extends Activity {
         divider.setLayoutParams(divLp);
         bgScrimControlBox.addView(divider);
 
-        LinearLayout labelRow = new LinearLayout(this);
-        labelRow.setOrientation(LinearLayout.HORIZONTAL);
-        labelRow.setGravity(Gravity.CENTER_VERTICAL);
+        // 1. 背景模糊度
+        LinearLayout blurLabelRow = new LinearLayout(this);
+        blurLabelRow.setOrientation(LinearLayout.HORIZONTAL);
+        blurLabelRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView blurLabel = new TextView(this);
+        blurLabel.setText("背景模糊度");
+        blurLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        blurLabel.setTextColor(colorTextSecondary);
+        blurLabelRow.addView(blurLabel, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        bgBlurValueTv = new TextView(this);
+        bgBlurValueTv.setText(bgBlurRadius == 0 ? "关闭" : (bgBlurRadius + " dp"));
+        bgBlurValueTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        bgBlurValueTv.setTextColor(colorTextPrimary);
+        blurLabelRow.addView(bgBlurValueTv);
+        bgScrimControlBox.addView(blurLabelRow);
+
+        SeekBar blurSeekBar = new SeekBar(this);
+        blurSeekBar.setMax(25);
+        blurSeekBar.setProgress(bgBlurRadius);
+        blurSeekBar.setProgressTintList(ColorStateList.valueOf(colorAccent));
+        blurSeekBar.setThumbTintList(ColorStateList.valueOf(colorAccent));
+        LinearLayout.LayoutParams blurSbLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        blurSbLp.topMargin = dp(6);
+        blurSbLp.bottomMargin = dp(10);
+        blurSeekBar.setLayoutParams(blurSbLp);
+        blurSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                bgBlurRadius = progress;
+                bgBlurValueTv.setText(progress == 0 ? "关闭" : (progress + " dp"));
+                applyBackgroundBlur();
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+                getSharedPreferences(UI_PREFS_NAME, MODE_PRIVATE)
+                        .edit()
+                        .putInt(KEY_BG_BLUR_RADIUS, bgBlurRadius)
+                        .apply();
+            }
+        });
+        bgScrimControlBox.addView(blurSeekBar);
+
+        // 2. 背景遮罩浓度
+        LinearLayout scrimLabelRow = new LinearLayout(this);
+        scrimLabelRow.setOrientation(LinearLayout.HORIZONTAL);
+        scrimLabelRow.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView scrimLabel = new TextView(this);
         scrimLabel.setText("背景遮罩浓度");
         scrimLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         scrimLabel.setTextColor(colorTextSecondary);
-        labelRow.addView(scrimLabel, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        scrimLabelRow.addView(scrimLabel, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         bgScrimValueTv = new TextView(this);
         bgScrimValueTv.setText(bgScrimPercent + "%");
         bgScrimValueTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         bgScrimValueTv.setTextColor(colorTextPrimary);
-        labelRow.addView(bgScrimValueTv);
-        bgScrimControlBox.addView(labelRow);
+        scrimLabelRow.addView(bgScrimValueTv);
+        bgScrimControlBox.addView(scrimLabelRow);
 
-        SeekBar seekBar = new SeekBar(this);
-        seekBar.setMax(85);
-        seekBar.setProgress(bgScrimPercent);
-        seekBar.setProgressTintList(ColorStateList.valueOf(colorAccent));
-        seekBar.setThumbTintList(ColorStateList.valueOf(colorAccent));
+        SeekBar scrimSeekBar = new SeekBar(this);
+        scrimSeekBar.setMax(85);
+        scrimSeekBar.setProgress(bgScrimPercent);
+        scrimSeekBar.setProgressTintList(ColorStateList.valueOf(colorAccent));
+        scrimSeekBar.setThumbTintList(ColorStateList.valueOf(colorAccent));
         LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         sbLp.topMargin = dp(6);
-        seekBar.setLayoutParams(sbLp);
-        seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+        scrimSeekBar.setLayoutParams(sbLp);
+        scrimSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
             public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
                 bgScrimPercent = progress;
@@ -599,7 +668,7 @@ public class MainActivity extends Activity {
                         .apply();
             }
         });
-        bgScrimControlBox.addView(seekBar);
+        bgScrimControlBox.addView(scrimSeekBar);
 
         card.addView(bgScrimControlBox);
         return card;
@@ -634,7 +703,6 @@ public class MainActivity extends Activity {
             try {
                 ImageDecoder.Source source = ImageDecoder.createSource(getContentResolver(), uri);
                 Bitmap bitmap = ImageDecoder.decodeBitmap(source, (decoder, info, src) -> {
-                    // 保存压缩必须使用软件位图
                     decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
                     int srcW = info.getSize().getWidth();
                     int srcH = info.getSize().getHeight();
@@ -704,6 +772,7 @@ public class MainActivity extends Activity {
 
     private void clearCustomBackground() {
         bgImageView.setImageDrawable(null);
+        bgImageView.setRenderEffect(null);
         updateBackgroundUiState(false);
         ioExecutor.execute(() -> {
             File bgFile = getBgImageFile();
@@ -721,8 +790,19 @@ public class MainActivity extends Activity {
         bgResetBtn.setVisibility(hasCustomBg ? View.VISIBLE : View.GONE);
         bgScrimControlBox.setVisibility(hasCustomBg ? View.VISIBLE : View.GONE);
         bgDescView.setText(hasCustomBg ? "已应用自定义相册背景" : "从相册选择图片作为自定义背景");
+        applyBackgroundBlur();
         applyScrimAlpha();
         applyCardBackgrounds(hasCustomBg);
+    }
+
+    private void applyBackgroundBlur() {
+        if (bgBlurRadius <= 0 || bgImageView.getVisibility() != View.VISIBLE) {
+            bgImageView.setRenderEffect(null);
+        } else {
+            float radiusPx = Math.max(1f, dp(bgBlurRadius));
+            bgImageView.setRenderEffect(
+                    RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.MIRROR));
+        }
     }
 
     private void applyScrimAlpha() {
@@ -733,13 +813,39 @@ public class MainActivity extends Activity {
 
     private void applyCardBackgrounds(boolean hasCustomBg) {
         int cardFill = hasCustomBg
-                ? withAlpha(colorCard, isDark ? 0xD9 : 0xE3)
+                ? withAlpha(colorCard, isDark ? 0xD6 : 0xDE)
                 : colorCard;
         int borderStroke = hasCustomBg
-                ? withAlpha(colorBorder, isDark ? 0xCC : 0xCC)
+                ? withAlpha(colorBorder, isDark ? 0xB3 : 0xB3)
                 : colorBorder;
+
         for (LinearLayout card : cardLayouts) {
             card.setBackground(createRoundedDrawable(cardFill, borderStroke, dp(1), dp(16)));
+        }
+
+        // 输入框底色联动微调，避免在半透明卡片上显得生硬
+        int inputFill = hasCustomBg
+                ? withAlpha(colorInputBg, isDark ? 0xB3 : 0xCC)
+                : colorInputBg;
+        for (SlotRow row : slotRows) {
+            row.inputBox.setBackground(createRoundedDrawable(inputFill, borderStroke, dp(1), dp(12)));
+        }
+
+        // 顶部标题区与底部提示在有背景图时自动套用半透明底衬，确保文字清晰可读
+        if (hasCustomBg) {
+            headerBox.setBackground(createRoundedDrawable(cardFill, borderStroke, dp(1), dp(16)));
+            headerBox.setPadding(dp(16), dp(14), dp(16), dp(14));
+            ((LinearLayout.LayoutParams) headerBox.getLayoutParams()).bottomMargin = dp(12);
+
+            footerView.setBackground(createRoundedDrawable(cardFill, borderStroke, dp(1), dp(14)));
+            footerView.setPadding(dp(14), dp(12), dp(14), dp(12));
+        } else {
+            headerBox.setBackground(null);
+            headerBox.setPadding(0, dp(4), 0, dp(4));
+            ((LinearLayout.LayoutParams) headerBox.getLayoutParams()).bottomMargin = dp(16);
+
+            footerView.setBackground(null);
+            footerView.setPadding(dp(4), dp(4), dp(4), 0);
         }
     }
 
@@ -777,9 +883,9 @@ public class MainActivity extends Activity {
 
         card.addView(header);
 
-        // 作者与开源协议信息
+        // 作者与开源协议信息（分行排布，避免末尾版本号孤立换行）
         TextView meta = new TextView(this);
-        meta.setText("开发者：猫薄荷与风 · MikotoNetwork\n协议：Apache 2.0 · 字体：Noto Sans SC (SIL OFL 1.1)");
+        meta.setText("开发者：猫薄荷与风 · MikotoNetwork\n开源协议：Apache 2.0\n内置字体：Noto Sans SC (SIL OFL 1.1)");
         meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         meta.setLineSpacing(dp(4), 1f);
         meta.setTextColor(colorTextSecondary);
@@ -791,13 +897,13 @@ public class MainActivity extends Activity {
         divider.setBackgroundColor(colorBorder);
         LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
-        divLp.bottomMargin = dp(8);
+        divLp.bottomMargin = dp(6);
         divider.setLayoutParams(divLp);
         card.addView(divider);
 
         // 主页与源码入口
         card.addView(createLinkRow("项目主页", "sim.ltingyuanfang.cn ↗", HOMEPAGE_URL));
-        card.addView(createLinkRow("GitHub 仓库", "MikotoNetwork/SIMUnlockMoudle ↗", GITHUB_URL));
+        card.addView(createLinkRow("GitHub 仓库", "SIMUnlockMoudle ↗", GITHUB_URL));
 
         return card;
     }
@@ -806,7 +912,7 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(8), dp(10), dp(8), dp(10));
+        row.setPadding(dp(6), dp(10), dp(6), dp(10));
         row.setBackground(createItemRippleDrawable(dp(10)));
         row.setClickable(true);
         row.setFocusable(true);
@@ -816,13 +922,21 @@ public class MainActivity extends Activity {
         labelTv.setText(label);
         labelTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         labelTv.setTextColor(colorTextPrimary);
-        row.addView(labelTv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        labelTv.setSingleLine(true);
+        row.addView(labelTv, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         TextView urlTv = new TextView(this);
         urlTv.setText(displayUrl);
         urlTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         urlTv.setTextColor(colorAccent);
-        row.addView(urlTv);
+        urlTv.setSingleLine(true);
+        urlTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        urlTv.setGravity(Gravity.END);
+        LinearLayout.LayoutParams urlLp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        urlLp.leftMargin = dp(12);
+        row.addView(urlTv, urlLp);
 
         return row;
     }
@@ -1055,13 +1169,15 @@ public class MainActivity extends Activity {
 
     private static final class SlotRow {
         final int slotIndex;
+        final LinearLayout inputBox;
         final EditText input;
         final TextView badge;
         final TextView clearBtn;
         boolean configured;
 
-        SlotRow(int slotIndex, EditText input, TextView badge, TextView clearBtn) {
+        SlotRow(int slotIndex, LinearLayout inputBox, EditText input, TextView badge, TextView clearBtn) {
             this.slotIndex = slotIndex;
+            this.inputBox = inputBox;
             this.input = input;
             this.badge = badge;
             this.clearBtn = clearBtn;
