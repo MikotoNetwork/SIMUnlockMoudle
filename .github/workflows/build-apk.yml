@@ -24,7 +24,7 @@ jobs:
 
       # ======= 字体子集化开始 =======
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.11'
 
@@ -101,7 +101,7 @@ jobs:
         run: rm -rf ~/.gradle/caches
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
@@ -136,7 +136,7 @@ jobs:
       # ======= 自动推 Releases 的步骤 =======
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           files: app/build/outputs/apk/**/*.apk
           generate_release_notes: true
