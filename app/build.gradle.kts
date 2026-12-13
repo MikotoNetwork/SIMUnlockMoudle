@@ -30,8 +30,8 @@ android {
         applicationId = "cn.ltingyuanfang.simunlockmoudle"
         minSdk = 33
         targetSdk = 37
-        versionCode = 13
-        versionName = "2.2"
+        versionCode = 14
+        versionName = "2.3"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -138,10 +138,4 @@ dependencies {
     compileOnly("io.github.libxposed:api:102.0.0")
     // LSPosed 对应的服务包，用于热重载
     implementation("io.github.libxposed:service:102.0.0")
-    implementation(libs.androidx.startup.runtime)
-    implementation(libs.androidx.interpolator)
-    implementation(libs.android.material)
-    implementation(libs.androidx.appcompat)
-    implementation(libs.androidx.constraintlayout)
-    testImplementation(libs.junit)
-}
+   }
