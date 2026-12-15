@@ -15,6 +15,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
 
+    # 在 job 级别定义环境变量，把 secrets 的判断结果存起来
     env:
       HAS_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 != '' }}
 
@@ -22,7 +23,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # ======= 字体子集化开始 =======
+      # ======= 给 Gradle 的 subsetFonts 任务准备 Python + fonttools =======
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -30,66 +31,7 @@ jobs:
 
       - name: Install fonttools
         run: pip install fonttools brotli
-
-      - name: Collect used characters
-        shell: python
-        run: |
-          import os
-          EXTS = {'.xml', '.java', '.kt', '.kts', '.gradle', '.properties',
-                  '.json', '.html', '.js', '.txt', '.md'}
-          SKIP_DIRS = {'build', '.git', '.gradle', '.idea', 'node_modules', '.cxx'}
-          chars = set()
-          for dirpath, dirnames, filenames in os.walk('.'):
-              dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
-              for fn in filenames:
-                  if os.path.splitext(fn)[1] in EXTS:
-                      try:
-                          with open(os.path.join(dirpath, fn),
-                                    encoding='utf-8', errors='ignore') as f:
-                              chars.update(f.read())
-                      except Exception:
-                          pass
-          # ASCII 可见字符 + 常用中文标点兜底
-          base = ''.join(chr(c) for c in range(0x20, 0x7F))
-          base += '，。！？、；：“”‘’（）《》【】…—～·％＃＠＆＊'
-          chars.update(base)
-          # GB2312 一级常用字兜底（防止动态文本豆腐块）
-          for hi in range(0xB0, 0xF8):
-              for lo in range(0xA1, 0xFF):
-                  try:
-                      chars.add(bytes([hi, lo]).decode('gb2312'))
-                  except Exception:
-                      pass
-          chars = {c for c in chars if c.isprintable() or c == ' '}
-          with open('chars.txt', 'w', encoding='utf-8') as f:
-              f.write(''.join(sorted(chars)))
-          print(f'collected {len(chars)} chars -> chars.txt')
-
-      - name: Subset fonts in-place
-        run: |
-          set -e
-          shopt -s nullglob
-          mkdir -p /tmp/font-subset
-          found=0
-          for src in app/src/main/res/font/*.ttf app/src/main/res/font/*.otf; do
-            found=1
-            base=$(basename "$src")
-            out="/tmp/font-subset/$base"
-            pyftsubset "$src" \
-              --text-file=chars.txt \
-              --output-file="$out" \
-              --layout-features='*' \
-              --no-hinting \
-              --desubroutinize \
-              --name-IDs='*' \
-              --drop-tables+=FFTM
-            echo "$base: $(du -k "$src" | cut -f1)KB -> $(du -k "$out" | cut -f1)KB"
-            mv "$out" "$src"
-          done
-          if [ "$found" = "0" ]; then
-            echo "No fonts found in app/src/main/res/font/, skipping."
-          fi
-      # ======= 字体子集化结束 =======
+      # ======= Python 准备结束 =======
 
       - name: Set up JDK 17
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
