@@ -43,7 +43,8 @@ import io.github.libxposed.api.XposedModule;
  * LSPosed API 102 模块入口。
  *
  * 加密/解密统一在 SystemUI 注入进程执行，Keystore 密钥归属 SystemUI UID。
- * MainActivity 通过显式广播请求加密，避免 Direct Boot 下访问模块 App Provider。
+ * 注意：Hook 侧 getRemotePreferences 只读，不能 edit/apply，
+ * 所以加密后的密文通过广播回传给 MainActivity 写入。
  */
 public class SimUnlockModule extends XposedModule {
 
@@ -58,6 +59,7 @@ public class SimUnlockModule extends XposedModule {
     private static final String EXTRA_REQUEST_ID = "request_id";
     private static final String EXTRA_SLOT = "slot";
     private static final String EXTRA_PIN = "pin";
+    private static final String EXTRA_CIPHER = "cipher";
     private static final String EXTRA_SUCCESS = "success";
     private static final String EXTRA_ERROR = "error";
     private static final String PREF_CONTROL_TOKEN = "control_token";
@@ -65,7 +67,7 @@ public class SimUnlockModule extends XposedModule {
 
     /**
      * 已真正向基带提交过 PIN 的卡槽。
-     * 不能提前加入，否则一次失败会导致永远不再尝试。
+     * 不能提前加入，否则一次解密失败会导致永远不再尝试。
      */
     private static final Set<Integer> ATTEMPTED_SLOTS = ConcurrentHashMap.newKeySet();
 
@@ -147,7 +149,7 @@ public class SimUnlockModule extends XposedModule {
             context.registerReceiver(unlockReceiver, unlockFilter);
         }
 
-        // 3. 接收 MainActivity 的加密保存请求
+        // 3. 接收 MainActivity 的加密保存请求：只加密，不写 RemotePreferences
         IntentFilter encryptFilter = new IntentFilter(ACTION_ENCRYPT_PIN);
         BroadcastReceiver encryptReceiver = new BroadcastReceiver() {
             @Override
@@ -164,6 +166,7 @@ public class SimUnlockModule extends XposedModule {
                 EXECUTOR.execute(() -> {
                     boolean success = false;
                     String error = null;
+                    String cipher = null;
                     try {
                         SharedPreferences prefs =
                                 SimUnlockModule.this.getRemotePreferences("sim_unlock");
@@ -174,18 +177,14 @@ public class SimUnlockModule extends XposedModule {
                         } else if (pin.length() < 4 || pin.length() > 8) {
                             error = "invalid pin length";
                         } else {
-                            // 在 SystemUI UID 下生成/使用 Keystore 密钥
-                            String encrypted = PinCrypto.encrypt(pin);
-                            SharedPreferences.Editor editor = prefs.edit();
-                            editor.putString("pin_enc_slot_" + slot, encrypted);
-                            if (slot == 0) {
-                                editor.remove("pin_enc");
-                            }
-                            editor.commit();
+                            // 在 SystemUI UID 下生成/使用 Keystore 密钥，只返回密文
+                            cipher = PinCrypto.encrypt(pin);
                             success = true;
                         }
                     } catch (Throwable t) {
-                        error = t.getMessage() != null ? t.getMessage() : t.getClass().getSimpleName();
+                        error = t.getMessage() != null
+                                ? t.getMessage()
+                                : t.getClass().getSimpleName();
                         log(Log.ERROR, TAG, "encrypt pin failed", t);
                     }
 
@@ -196,6 +195,9 @@ public class SimUnlockModule extends XposedModule {
                     result.putExtra(EXTRA_REQUEST_ID, requestId);
                     result.putExtra(EXTRA_SLOT, slot);
                     result.putExtra(EXTRA_SUCCESS, success);
+                    if (cipher != null) {
+                        result.putExtra(EXTRA_CIPHER, cipher);
+                    }
                     if (error != null) {
                         result.putExtra(EXTRA_ERROR, error);
                     }
@@ -280,6 +282,7 @@ public class SimUnlockModule extends XposedModule {
 
         SharedPreferences prefs = getRemotePreferences("sim_unlock");
         String encryptedPin = prefs.getString("pin_enc_slot_" + slotIndex, null);
+        // 兼容旧版单卡键名
         if ((encryptedPin == null || encryptedPin.isEmpty()) && slotIndex == 0) {
             encryptedPin = prefs.getString("pin_enc", null);
         }
@@ -294,8 +297,8 @@ public class SimUnlockModule extends XposedModule {
             try {
                 String pin = decryptPin(cipherText);
                 if (pin == null || pin.isEmpty()) {
-                    boolean legacy = PinCrypto.isLegacyCiphertext(cipherText);
-                    if (!legacy) {
+                    // 解密失败时不标记 ATTEMPTED_SLOTS，允许解锁后再试
+                    if (!PinCrypto.isLegacyCiphertext(cipherText)) {
                         int retry = DECRYPT_RETRY_COUNT.getOrDefault(slotIndex, 0);
                         if (retry < MAX_DECRYPT_RETRY) {
                             DECRYPT_RETRY_COUNT.put(slotIndex, retry + 1);
@@ -318,25 +321,6 @@ public class SimUnlockModule extends XposedModule {
                 }
 
                 DECRYPT_RETRY_COUNT.remove(slotIndex);
-
-                // 旧格式密文首次解密成功后，用 SystemUI UID 的新密钥迁移写回
-                if (PinCrypto.isLegacyCiphertext(cipherText)) {
-                    try {
-                        SharedPreferences migratePrefs = getRemotePreferences("sim_unlock");
-                        SharedPreferences.Editor editor = migratePrefs.edit();
-                        editor.putString(
-                                "pin_enc_slot_" + slotIndex,
-                                PinCrypto.encrypt(pin)
-                        );
-                        if (slotIndex == 0) {
-                            editor.remove("pin_enc");
-                        }
-                        editor.apply();
-                        log(Log.INFO, TAG, "SIM slot " + slotIndex + " legacy PIN migrated");
-                    } catch (Throwable t) {
-                        log(Log.WARN, TAG, "migrate legacy pin failed", t);
-                    }
-                }
 
                 // 真正拿到明文 PIN 后才占位，保证向基带最多提交一次
                 if (!ATTEMPTED_SLOTS.add(slotIndex)) {
@@ -362,6 +346,7 @@ public class SimUnlockModule extends XposedModule {
                         .getMethod("getResult")
                         .invoke(pinResult);
 
+                // 仅记录卡槽索引与状态码，严禁在日志中输出 PIN 或密文
                 log(Log.INFO, TAG,
                         "SIM slot " + slotIndex
                                 + " unlock attempted, resultType=" + resultType);

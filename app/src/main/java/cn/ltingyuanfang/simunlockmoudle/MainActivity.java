@@ -78,6 +78,9 @@ import java.util.concurrent.Executors;
 import io.github.libxposed.service.XposedService;
 import io.github.libxposed.service.XposedServiceHelper;
 
+/**
+ * 模块配置主界面
+ */
 public class MainActivity extends Activity {
 
     private static final String LAUNCHER_ALIAS_CLASS =
@@ -102,6 +105,7 @@ public class MainActivity extends Activity {
     private static final String EXTRA_REQUEST_ID = "request_id";
     private static final String EXTRA_SLOT = "slot";
     private static final String EXTRA_PIN = "pin";
+    private static final String EXTRA_CIPHER = "cipher";
     private static final String EXTRA_SUCCESS = "success";
     private static final String EXTRA_ERROR = "error";
     private static final String PREF_CONTROL_TOKEN = "control_token";
@@ -240,12 +244,26 @@ public class MainActivity extends Activity {
                 }
 
                 boolean success = intent.getBooleanExtra(EXTRA_SUCCESS, false);
-                if (success) {
-                    for (SlotRow row : slotRows) {
-                        if (row.slotIndex == slot) {
-                            row.input.setText("");
-                            break;
+                String cipher = intent.getStringExtra(EXTRA_CIPHER);
+                if (success && cipher != null && xposedService != null) {
+                    try {
+                        // 模块 App 进程负责写入 RemotePreferences
+                        SharedPreferences prefs = xposedService.getRemotePreferences("sim_unlock");
+                        SharedPreferences.Editor editor = prefs.edit();
+                        editor.putString("pin_enc_slot_" + slot, cipher);
+                        if (slot == 0) {
+                            editor.remove("pin_enc");
                         }
+                        editor.commit();
+
+                        for (SlotRow row : slotRows) {
+                            if (row.slotIndex == slot) {
+                                row.input.setText("");
+                                break;
+                            }
+                        }
+                    } catch (Throwable t) {
+                        Toast.makeText(MainActivity.this, "写入配置失败", Toast.LENGTH_SHORT).show();
                     }
                 } else {
                     String error = intent.getStringExtra(EXTRA_ERROR);
