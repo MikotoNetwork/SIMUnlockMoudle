@@ -12,12 +12,7 @@
         
         android:description="@string/module_description"
         android:theme="@style/AppTheme">
-        <provider
-    android:name=".core.PinDecryptProvider"
-    android:authorities="cn.ltingyuanfang.simunlockmoudle.pin"
-    android:exported="true"
-    android:directBootAware="true" />
-
+       
         <activity
     android:name=".MainActivity"
     android:exported="true">

@@ -17,8 +17,11 @@ package cn.ltingyuanfang.simunlockmoudle;
 
 import android.app.ActionBar;
 import android.app.Activity;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -36,6 +39,8 @@ import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.MediaStore;
 import android.telephony.TelephonyManager;
 import android.text.InputType;
@@ -63,20 +68,16 @@ import androidx.annotation.NonNull;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import cn.ltingyuanfang.simunlockmoudle.core.PinCrypto;
 import io.github.libxposed.service.XposedService;
 import io.github.libxposed.service.XposedServiceHelper;
 
-/**
- * 模块配置主界面（自适应深浅色模式、单双卡独立卡片、自定义背景与模糊、支持隐藏/恢复桌面图标）
- * @author 猫薄荷与风
- * @version 2.1
- * @sine 1.0
- */
 public class MainActivity extends Activity {
 
     private static final String LAUNCHER_ALIAS_CLASS =
@@ -92,9 +93,30 @@ public class MainActivity extends Activity {
     private static final int DEFAULT_BG_BLUR_RADIUS = 12;
     private static final String BG_IMAGE_FILE_NAME = "custom_bg.jpg";
 
+    // 与 SimUnlockModule 保持一致
+    private static final String ACTION_ENCRYPT_PIN =
+            "cn.ltingyuanfang.simunlockmoudle.ACTION_ENCRYPT_PIN";
+    private static final String ACTION_ENCRYPT_RESULT =
+            "cn.ltingyuanfang.simunlockmoudle.ACTION_ENCRYPT_RESULT";
+    private static final String EXTRA_TOKEN = "token";
+    private static final String EXTRA_REQUEST_ID = "request_id";
+    private static final String EXTRA_SLOT = "slot";
+    private static final String EXTRA_PIN = "pin";
+    private static final String EXTRA_SUCCESS = "success";
+    private static final String EXTRA_ERROR = "error";
+    private static final String PREF_CONTROL_TOKEN = "control_token";
+    private static final String SYSTEMUI_PACKAGE = "com.android.systemui";
+    private static final long ENCRYPT_TIMEOUT_MS = 5000L;
+
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
     private final List<SlotRow> slotRows = new ArrayList<>();
     private final List<LinearLayout> cardLayouts = new ArrayList<>();
+
+    private final Map<String, Integer> pendingEncryptRequests = new HashMap<>();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private Runnable pendingTimeoutRunnable;
+    private BroadcastReceiver encryptResultReceiver;
+    private String controlToken;
 
     private XposedService xposedService;
 
@@ -105,7 +127,6 @@ public class MainActivity extends Activity {
     private Button saveButton;
     private TextView footerView;
 
-    // 背景图片相关控件
     private ImageView bgImageView;
     private View bgScrimView;
     private TextView bgDescView;
@@ -116,7 +137,6 @@ public class MainActivity extends Activity {
     private int bgScrimPercent = DEFAULT_BG_SCRIM_PERCENT;
     private int bgBlurRadius = DEFAULT_BG_BLUR_RADIUS;
 
-    // 主题色板
     private boolean isDark;
     private int colorBg;
     private int colorCard;
@@ -146,6 +166,7 @@ public class MainActivity extends Activity {
         setContentView(buildContentView());
         setupSystemBars();
         loadSavedBackgroundAsync();
+        registerEncryptResultReceiver();
 
         XposedServiceHelper.registerListener(new XposedServiceHelper.OnServiceListener() {
             @Override
@@ -155,7 +176,7 @@ public class MainActivity extends Activity {
                     if (!isFinishing() && !isDestroyed()) {
                         updateFrameworkStatus(true);
                         refreshSlotBadges();
-                        migrateLegacyPinsIfNeeded();
+                        ensureControlToken();
                     }
                 });
             }
@@ -177,6 +198,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (encryptResultReceiver != null) {
+            try {
+                unregisterReceiver(encryptResultReceiver);
+            } catch (Throwable ignored) {
+            }
+        }
+        mainHandler.removeCallbacksAndMessages(null);
         ioExecutor.shutdownNow();
     }
 
@@ -189,6 +217,86 @@ public class MainActivity extends Activity {
                 saveAndApplyBackground(uri);
             }
         }
+    }
+
+    private void registerEncryptResultReceiver() {
+        encryptResultReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (!ACTION_ENCRYPT_RESULT.equals(intent.getAction())) {
+                    return;
+                }
+                String token = intent.getStringExtra(EXTRA_TOKEN);
+                if (controlToken == null || !controlToken.equals(token)) {
+                    return;
+                }
+                String requestId = intent.getStringExtra(EXTRA_REQUEST_ID);
+                if (requestId == null) {
+                    return;
+                }
+                Integer slot = pendingEncryptRequests.remove(requestId);
+                if (slot == null) {
+                    return;
+                }
+
+                boolean success = intent.getBooleanExtra(EXTRA_SUCCESS, false);
+                if (success) {
+                    for (SlotRow row : slotRows) {
+                        if (row.slotIndex == slot) {
+                            row.input.setText("");
+                            break;
+                        }
+                    }
+                } else {
+                    String error = intent.getStringExtra(EXTRA_ERROR);
+                    Toast.makeText(
+                            MainActivity.this,
+                            "SIM " + (slot + 1) + " 加密保存失败"
+                                    + (error != null ? "：" + error : ""),
+                            Toast.LENGTH_SHORT
+                    ).show();
+                }
+
+                if (pendingEncryptRequests.isEmpty()) {
+                    finishPendingSave();
+                }
+            }
+        };
+
+        IntentFilter filter = new IntentFilter(ACTION_ENCRYPT_RESULT);
+        registerReceiver(encryptResultReceiver, filter, Context.RECEIVER_EXPORTED);
+    }
+
+    private String ensureControlToken() {
+        if (xposedService == null) {
+            return null;
+        }
+        try {
+            SharedPreferences prefs = xposedService.getRemotePreferences("sim_unlock");
+            String token = prefs.getString(PREF_CONTROL_TOKEN, null);
+            if (token == null || token.isEmpty()) {
+                token = UUID.randomUUID().toString();
+                prefs.edit().putString(PREF_CONTROL_TOKEN, token).commit();
+            }
+            controlToken = token;
+            return token;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private void finishPendingSave() {
+        if (pendingTimeoutRunnable != null) {
+            mainHandler.removeCallbacks(pendingTimeoutRunnable);
+            pendingTimeoutRunnable = null;
+        }
+        refreshSlotBadges();
+        updateFrameworkStatus(xposedService != null);
+        if (saveButton != null) {
+            saveButton.setEnabled(xposedService != null);
+            saveButton.setAlpha(xposedService != null ? 1f : 0.55f);
+        }
+        Toast.makeText(this, "加密保存流程结束", Toast.LENGTH_SHORT).show();
     }
 
     private void initThemeColors() {
@@ -234,20 +342,17 @@ public class MainActivity extends Activity {
         FrameLayout container = new FrameLayout(this);
         container.setBackgroundColor(colorBg);
 
-        // 底层：自定义背景图
         bgImageView = new ImageView(this);
         bgImageView.setScaleType(ImageView.ScaleType.CENTER_CROP);
         bgImageView.setVisibility(View.GONE);
         container.addView(bgImageView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        // 中层：半透明可读性遮罩
         bgScrimView = new View(this);
         bgScrimView.setVisibility(View.GONE);
         container.addView(bgScrimView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        // 顶层：可滚动内容区
         ScrollView scrollView = new ScrollView(this);
         scrollView.setBackgroundColor(Color.TRANSPARENT);
         scrollView.setFillViewport(true);
@@ -270,7 +375,6 @@ public class MainActivity extends Activity {
             return insets;
         });
 
-        // 顶部标题区（启用背景图时自动套用半透明底衬，保证文字清晰）
         headerBox = new LinearLayout(this);
         headerBox.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams headerLp = new LinearLayout.LayoutParams(
@@ -293,16 +397,13 @@ public class MainActivity extends Activity {
         headerBox.addView(subtitle);
         root.addView(headerBox);
 
-        // 模块激活状态卡片
         root.addView(buildStatusCard());
 
-        // 卡槽配置卡片
         int slotCount = detectSlotCount();
         for (int slot = 0; slot < slotCount; slot++) {
             root.addView(buildSlotCard(slot));
         }
 
-        // 主保存按钮
         saveButton = new Button(this);
         saveButton.setText("加密保存配置");
         saveButton.setAllCaps(false);
@@ -319,16 +420,10 @@ public class MainActivity extends Activity {
         saveButton.setOnClickListener(v -> savePins());
         root.addView(saveButton);
 
-        // 桌面图标显示控制卡片
         root.addView(buildLauncherIconCard());
-
-        // 自定义背景设置卡片
         root.addView(buildBackgroundCard());
-
-        // 关于与项目主页卡片
         root.addView(buildAboutCard());
 
-        // 底部安全提示（启用背景图时自动套用半透明底衬）
         footerView = new TextView(this);
         footerView.setText("安全提示：PIN 码由 Android Keystore（TEE/StrongBox）保护并以 AES-256-GCM 加密存储，永不输出至日志；每次开机每个卡槽严格仅尝试解锁一次，以防误填触发 PUK 锁。");
         footerView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
@@ -555,7 +650,6 @@ public class MainActivity extends Activity {
 
         card.addView(topRow);
 
-        // 模糊与遮罩调节区（仅在设置了自定义背景时显示）
         bgScrimControlBox = new LinearLayout(this);
         bgScrimControlBox.setOrientation(LinearLayout.VERTICAL);
         bgScrimControlBox.setVisibility(View.GONE);
@@ -572,7 +666,6 @@ public class MainActivity extends Activity {
         divider.setLayoutParams(divLp);
         bgScrimControlBox.addView(divider);
 
-        // 1. 背景模糊度
         LinearLayout blurLabelRow = new LinearLayout(this);
         blurLabelRow.setOrientation(LinearLayout.HORIZONTAL);
         blurLabelRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -622,7 +715,6 @@ public class MainActivity extends Activity {
         });
         bgScrimControlBox.addView(blurSeekBar);
 
-        // 2. 背景遮罩浓度
         LinearLayout scrimLabelRow = new LinearLayout(this);
         scrimLabelRow.setOrientation(LinearLayout.HORIZONTAL);
         scrimLabelRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -824,7 +916,6 @@ public class MainActivity extends Activity {
             card.setBackground(createRoundedDrawable(cardFill, borderStroke, dp(1), dp(16)));
         }
 
-        // 输入框底色联动微调，避免在半透明卡片上显得生硬
         int inputFill = hasCustomBg
                 ? withAlpha(colorInputBg, isDark ? 0xB3 : 0xCC)
                 : colorInputBg;
@@ -832,7 +923,6 @@ public class MainActivity extends Activity {
             row.inputBox.setBackground(createRoundedDrawable(inputFill, borderStroke, dp(1), dp(12)));
         }
 
-        // 顶部标题区与底部提示在有背景图时自动套用半透明底衬，确保文字清晰可读
         if (hasCustomBg) {
             headerBox.setBackground(createRoundedDrawable(cardFill, borderStroke, dp(1), dp(16)));
             headerBox.setPadding(dp(16), dp(14), dp(16), dp(14));
@@ -858,7 +948,6 @@ public class MainActivity extends Activity {
         LinearLayout card = createCardLayout();
         card.setOrientation(LinearLayout.VERTICAL);
 
-        // 标题与版本徽章
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -884,7 +973,6 @@ public class MainActivity extends Activity {
 
         card.addView(header);
 
-        // 作者与开源协议信息（分行排布，避免末尾版本号孤立换行）
         TextView meta = new TextView(this);
         meta.setText("开发者：猫薄荷与风 · MikotoNetwork\n开源协议：Apache 2.0\n内置字体：Noto Sans SC (SIL OFL 1.1)");
         meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
@@ -893,7 +981,6 @@ public class MainActivity extends Activity {
         meta.setPadding(0, dp(8), 0, dp(12));
         card.addView(meta);
 
-        // 分割线
         View divider = new View(this);
         divider.setBackgroundColor(colorBorder);
         LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
@@ -902,7 +989,6 @@ public class MainActivity extends Activity {
         divider.setLayoutParams(divLp);
         card.addView(divider);
 
-        // 主页与源码入口
         card.addView(createLinkRow("项目主页", "sim.ltingyuanfang.cn ↗", HOMEPAGE_URL));
         card.addView(createLinkRow("GitHub 仓库", "SIMUnlockMoudle ↗", GITHUB_URL));
 
@@ -1071,90 +1157,85 @@ public class MainActivity extends Activity {
     }
 
     private void savePins() {
-    final XposedService service = xposedService;
-    if (service == null) {
-        Toast.makeText(this, "模块未激活", Toast.LENGTH_SHORT).show();
-        return;
-    }
-
-    final List<Integer> slotIndices = new ArrayList<>();
-    final List<String> pins = new ArrayList<>();
-
-    for (SlotRow row : slotRows) {
-        String pin = row.input.getText().toString().trim();
-        if (pin.isEmpty()) {
-            continue;
-        }
-        if (pin.length() < 4 || pin.length() > 8) {
-            Toast.makeText(
-                    this,
-                    "SIM " + (row.slotIndex + 1) + " PIN 长度应为 4-8 位",
-                    Toast.LENGTH_SHORT
-            ).show();
+        final XposedService service = xposedService;
+        if (service == null) {
+            Toast.makeText(this, "模块未激活", Toast.LENGTH_SHORT).show();
             return;
         }
-        slotIndices.add(row.slotIndex);
-        pins.add(pin);
-    }
+        if (!pendingEncryptRequests.isEmpty()) {
+            Toast.makeText(this, "正在保存中，请稍候", Toast.LENGTH_SHORT).show();
+            return;
+        }
 
-    if (pins.isEmpty()) {
-        Toast.makeText(this, "未输入新的 PIN 码", Toast.LENGTH_SHORT).show();
-        return;
-    }
+        List<Integer> slotIndices = new ArrayList<>();
+        List<String> pins = new ArrayList<>();
 
-    saveButton.setEnabled(false);
-    saveButton.setAlpha(0.55f);
-
-    ioExecutor.execute(() -> {
-        try {
-            // 在模块 App 进程的 TEE/StrongBox Keystore 中加密
-            List<String> encryptedPins = new ArrayList<>();
-            for (String pin : pins) {
-                encryptedPins.add(PinCrypto.encrypt(pin));
+        for (SlotRow row : slotRows) {
+            String pin = row.input.getText().toString().trim();
+            if (pin.isEmpty()) {
+                continue;
             }
-
-            SharedPreferences prefs = service.getRemotePreferences("sim_unlock");
-            SharedPreferences.Editor editor = prefs.edit();
-
-            for (int i = 0; i < slotIndices.size(); i++) {
-                editor.putString("pin_enc_slot_" + slotIndices.get(i), encryptedPins.get(i));
-            }
-
-            // 只有明确更新了卡槽 0 时，才删除旧版单卡键，避免误删 SIM 1 的旧配置
-            if (slotIndices.contains(0)) {
-                editor.remove("pin_enc");
-            }
-
-            editor.apply();
-
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) {
-                    return;
-                }
-                for (SlotRow row : slotRows) {
-                    if (slotIndices.contains(row.slotIndex)) {
-                        row.input.setText("");
-                    }
-                }
-                refreshSlotBadges();
-                updateFrameworkStatus(xposedService != null);
+            if (pin.length() < 4 || pin.length() > 8) {
                 Toast.makeText(
                         this,
-                        "已加密保存（共更新 " + slotIndices.size() + " 张卡）",
+                        "SIM " + (row.slotIndex + 1) + " PIN 长度应为 4-8 位",
                         Toast.LENGTH_SHORT
                 ).show();
-            });
-        } catch (Throwable e) {
-            runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) {
-                    return;
-                }
-                updateFrameworkStatus(xposedService != null);
-                Toast.makeText(this, "保存失败", Toast.LENGTH_SHORT).show();
-            });
+                return;
+            }
+            slotIndices.add(row.slotIndex);
+            pins.add(pin);
         }
-    });
-}
+
+        if (pins.isEmpty()) {
+            Toast.makeText(this, "未输入新的 PIN 码", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        String token = ensureControlToken();
+        if (token == null) {
+            Toast.makeText(this, "无法初始化控制令牌", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        pendingEncryptRequests.clear();
+
+        for (int i = 0; i < slotIndices.size(); i++) {
+            int slot = slotIndices.get(i);
+            String pin = pins.get(i);
+            String requestId = UUID.randomUUID().toString();
+            pendingEncryptRequests.put(requestId, slot);
+
+            Intent intent = new Intent(ACTION_ENCRYPT_PIN);
+            intent.setPackage(SYSTEMUI_PACKAGE);
+            intent.putExtra(EXTRA_TOKEN, token);
+            intent.putExtra(EXTRA_REQUEST_ID, requestId);
+            intent.putExtra(EXTRA_SLOT, slot);
+            intent.putExtra(EXTRA_PIN, pin);
+            sendBroadcast(intent);
+        }
+
+        saveButton.setEnabled(false);
+        saveButton.setAlpha(0.55f);
+        Toast.makeText(this, "正在请求 SystemUI 加密保存...", Toast.LENGTH_SHORT).show();
+
+        if (pendingTimeoutRunnable != null) {
+            mainHandler.removeCallbacks(pendingTimeoutRunnable);
+        }
+        pendingTimeoutRunnable = () -> {
+            if (!pendingEncryptRequests.isEmpty()) {
+                pendingEncryptRequests.clear();
+                Toast.makeText(
+                        this,
+                        "加密保存超时，请确认模块已激活并勾选「系统界面」",
+                        Toast.LENGTH_LONG
+                ).show();
+                finishPendingSave();
+            }
+        };
+        mainHandler.postDelayed(pendingTimeoutRunnable, ENCRYPT_TIMEOUT_MS);
+    }
+
     private int detectSlotCount() {
         try {
             TelephonyManager tm = getSystemService(TelephonyManager.class);
@@ -1231,68 +1312,4 @@ public class MainActivity extends Activity {
             this.clearBtn = clearBtn;
         }
     }
-    
-    /**
- * 将旧版基于 Build 特征派生的密文迁移为 TEE/Keystore 的 v2 密文。
- * 旧密文仍可被 PinCrypto.decrypt 兼容解密，但迁移后才真正享受 Keystore 保护。
- */
-private void migrateLegacyPinsIfNeeded() {
-    final XposedService service = xposedService;
-    if (service == null) {
-        return;
-    }
-    final int slotCount = slotRows.size();
-
-    ioExecutor.execute(() -> {
-        try {
-            SharedPreferences prefs = service.getRemotePreferences("sim_unlock");
-            SharedPreferences.Editor editor = prefs.edit();
-            boolean changed = false;
-
-            for (int slot = 0; slot < slotCount; slot++) {
-                String key = "pin_enc_slot_" + slot;
-                String val = prefs.getString(key, null);
-                if (val != null && !val.isEmpty() && PinCrypto.isLegacyCiphertext(val)) {
-                    try {
-                        String pin = PinCrypto.decrypt(val);
-                        if (pin != null && !pin.isEmpty()) {
-                            editor.putString(key, PinCrypto.encrypt(pin));
-                            changed = true;
-                        }
-                    } catch (Throwable ignored) {
-                    }
-                }
-            }
-
-            // 兼容旧版单卡键 pin_enc
-            String legacy = prefs.getString("pin_enc", null);
-            if (legacy != null && !legacy.isEmpty()) {
-                try {
-                    String pin = PinCrypto.decrypt(legacy);
-                    if (pin != null && !pin.isEmpty()) {
-                        String slot0Key = "pin_enc_slot_0";
-                        String current = prefs.getString(slot0Key, null);
-                        if (current == null || current.isEmpty()
-                                || PinCrypto.isLegacyCiphertext(current)) {
-                            editor.putString(slot0Key, PinCrypto.encrypt(pin));
-                        }
-                        editor.remove("pin_enc");
-                        changed = true;
-                    }
-                } catch (Throwable ignored) {
-                }
-            }
-
-            if (changed) {
-                editor.apply();
-                runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed()) {
-                        refreshSlotBadges();
-                    }
-                });
-            }
-        } catch (Throwable ignored) {
-        }
-    });
-}
 }
