@@ -1,19 +1,3 @@
-/*
- * Copyright 2026 MikotoNetwork
- *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
- *
- *     http://www.apache.org/licenses/LICENSE-2.0
- *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
- */
-
 package cn.ltingyuanfang.simunlockmoudle.core;
 
 import android.content.ContentProvider;
@@ -34,6 +18,7 @@ public class PinDecryptProvider extends ContentProvider {
 
     @Override
     public boolean onCreate() {
+        // 注意：Direct Boot 下此处不要访问 CE 存储
         return true;
     }
 
@@ -58,26 +43,31 @@ public class PinDecryptProvider extends ContentProvider {
     }
 
     private boolean isAllowedCaller() {
-    int uid = Binder.getCallingUid();
-    if (uid == Process.myUid()) {
-        return true;
-    }
-    if (uid == Process.SYSTEM_UID || uid == Process.PHONE_UID) {
-        return true;
-    }
-    PackageManager pm = getContext().getPackageManager();
-    String[] pkgs = pm.getPackagesForUid(uid);
-    if (pkgs != null) {
-        for (String p : pkgs) {
-            if ("com.android.systemui".equals(p)
-                    || "android".equals(p)
-                    || "com.android.phone".equals(p)) {
-                return true;
+        int uid = Binder.getCallingUid();
+        if (uid == Process.myUid()) {
+            return true;
+        }
+        if (uid == Process.SYSTEM_UID || uid == Process.PHONE_UID) {
+            return true;
+        }
+        PackageManager pm = getContext() != null
+                ? getContext().getPackageManager()
+                : null;
+        if (pm != null) {
+            String[] pkgs = pm.getPackagesForUid(uid);
+            if (pkgs != null) {
+                for (String p : pkgs) {
+                    if ("com.android.systemui".equals(p)
+                            || "android".equals(p)
+                            || "com.android.phone".equals(p)) {
+                        return true;
+                    }
+                }
             }
         }
+        return false;
     }
-    return false;
-}
+
     @Override
     public Cursor query(Uri uri, String[] projection, String selection,
                         String[] selectionArgs, String sortOrder) {

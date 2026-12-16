@@ -42,16 +42,28 @@ import java.util.concurrent.TimeUnit;
 import io.github.libxposed.api.XposedModule;
 
 /**
- * LSPosed API 102 模块入口（支持单卡/双卡独立配置，每卡槽每次开机仅尝试解锁一次）
- * @author 猫薄荷与风
- * @see io.github.libxposed.api.XposedModule
- * @version 2.0
- * @sine 1.0
+ * LSPosed API 102 模块入口
+ * 支持单卡/双卡独立配置，每卡槽每次开机仅允许真正向基带发送一次 PIN。
  */
 public class SimUnlockModule extends XposedModule {
 
     private static final String TAG = "SimAutoUnlock";
+
+    /**
+     * 已真正向基带提交过 PIN 的卡槽。
+     * 注意：不能提前加入，否则 Direct Boot 阶段 Provider 暂不可用时会导致永久不重试。
+     */
     private static final Set<Integer> ATTEMPTED_SLOTS = ConcurrentHashMap.newKeySet();
+
+    /**
+     * v2 密文跨进程解密失败时的重试计数。
+     */
+    private static final ConcurrentHashMap<Integer, Integer> DECRYPT_RETRY_COUNT =
+            new ConcurrentHashMap<>();
+
+    private static final int MAX_DECRYPT_RETRY = 6;
+    private static final long DECRYPT_RETRY_DELAY_MS = 1500L;
+
     private static final ScheduledExecutorService EXECUTOR =
             Executors.newSingleThreadScheduledExecutor();
 
@@ -86,8 +98,9 @@ public class SimUnlockModule extends XposedModule {
 
     @SuppressLint("UnspecifiedRegisterReceiverFlag")
     private void initInSystemUi(Context context) {
-        IntentFilter filter = new IntentFilter("android.intent.action.SIM_STATE_CHANGED");
-        BroadcastReceiver receiver = new BroadcastReceiver() {
+        // 1. SIM 状态变化广播
+        IntentFilter simFilter = new IntentFilter("android.intent.action.SIM_STATE_CHANGED");
+        BroadcastReceiver simReceiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context ctx, Intent intent) {
                 if (!"PIN_REQUIRED".equals(intent.getStringExtra("ss"))) {
@@ -106,12 +119,27 @@ public class SimUnlockModule extends XposedModule {
             }
         };
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED);
+            context.registerReceiver(simReceiver, simFilter, Context.RECEIVER_EXPORTED);
         } else {
-            context.registerReceiver(receiver, filter);
+            context.registerReceiver(simReceiver, simFilter);
         }
 
-        // 兜底：若广播在注册前已发出，开机 3 秒后遍历全部卡槽检查一次
+        // 2. 用户解锁广播：Direct Boot 阶段 Provider 不可用时，解锁后再试一次
+        IntentFilter unlockFilter = new IntentFilter(Intent.ACTION_USER_UNLOCKED);
+        BroadcastReceiver unlockReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context ctx, Intent intent) {
+                DECRYPT_RETRY_COUNT.clear();
+                checkSlotsAndUnlock(ctx);
+            }
+        };
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(unlockReceiver, unlockFilter, Context.RECEIVER_EXPORTED);
+        } else {
+            context.registerReceiver(unlockReceiver, unlockFilter);
+        }
+
+        // 3. 兜底：若广播在注册前已发出，开机 3 秒后遍历全部卡槽检查一次
         EXECUTOR.schedule(
                 () -> checkSlotsAndUnlock(context),
                 3,
@@ -143,6 +171,9 @@ public class SimUnlockModule extends XposedModule {
         }
         int count = getSlotCount(tm);
         for (int slot = 0; slot < count; slot++) {
+            if (ATTEMPTED_SLOTS.contains(slot)) {
+                continue;
+            }
             if (tm.getSimState(slot) == TelephonyManager.SIM_STATE_PIN_REQUIRED) {
                 int subId = resolveSubId(context, slot);
                 tryUnlockSlot(context, slot, subId);
@@ -170,10 +201,11 @@ public class SimUnlockModule extends XposedModule {
 
     @SuppressLint("MissingPermission")
     private void tryUnlockSlot(Context context, int slotIndex, int subId) {
-        // 每个卡槽每次开机仅允许尝试一次
-        if (!ATTEMPTED_SLOTS.add(slotIndex)) {
+        // 已经真正向基带提交过 PIN，跳过
+        if (ATTEMPTED_SLOTS.contains(slotIndex)) {
             return;
         }
+
         SharedPreferences prefs = getRemotePreferences("sim_unlock");
         String encryptedPin = prefs.getString("pin_enc_slot_" + slotIndex, null);
         // 兼容旧版单卡键名
@@ -184,13 +216,39 @@ public class SimUnlockModule extends XposedModule {
             log(Log.INFO, TAG, "SIM slot " + slotIndex + " skipped (no PIN configured)");
             return;
         }
+
         final String cipherText = encryptedPin;
         EXECUTOR.execute(() -> {
             try {
                 String pin = decryptPin(context, cipherText);
                 if (pin == null || pin.isEmpty()) {
+                    // 解密失败时不能提前标记 ATTEMPTED_SLOTS。
+                    // 如果是 v2 密文，通常是 Direct Boot 阶段 Provider 尚不可见，
+                    // 这里做有限次延迟重试；用户解锁后 USER_UNLOCKED 广播也会再次触发。
+                    if (!PinCrypto.isLegacyCiphertext(cipherText)) {
+                        int retry = DECRYPT_RETRY_COUNT.getOrDefault(slotIndex, 0);
+                        if (retry < MAX_DECRYPT_RETRY) {
+                            DECRYPT_RETRY_COUNT.put(slotIndex, retry + 1);
+                            EXECUTOR.schedule(
+                                    () -> tryUnlockSlot(context, slotIndex, subId),
+                                    DECRYPT_RETRY_DELAY_MS,
+                                    TimeUnit.MILLISECONDS
+                            );
+                        } else {
+                            log(Log.WARN, TAG,
+                                    "SIM slot " + slotIndex + " decrypt failed after retries");
+                        }
+                    }
                     return;
                 }
+
+                DECRYPT_RETRY_COUNT.remove(slotIndex);
+
+                // 真正拿到明文 PIN 后，再原子占位，保证向基带最多提交一次
+                if (!ATTEMPTED_SLOTS.add(slotIndex)) {
+                    return;
+                }
+
                 TelephonyManager tm = context.getSystemService(TelephonyManager.class);
                 if (tm == null) {
                     return;
@@ -202,12 +260,14 @@ public class SimUnlockModule extends XposedModule {
                         (resolvedSubId != SubscriptionManager.INVALID_SUBSCRIPTION_ID)
                                 ? tm.createForSubscriptionId(resolvedSubId)
                                 : tm;
+
                 Method supplyPin = TelephonyManager.class.getMethod(
                         "supplyIccLockPin", String.class);
                 Object pinResult = getInvoker(supplyPin).invoke(targetTm, pin);
                 int resultType = (int) pinResult.getClass()
                         .getMethod("getResult")
                         .invoke(pinResult);
+
                 // 仅记录卡槽索引与状态码，严禁在日志中输出 PIN 或密文
                 log(Log.INFO, TAG,
                         "SIM slot " + slotIndex
@@ -232,6 +292,8 @@ public class SimUnlockModule extends XposedModule {
             return "";
         }
 
+        boolean legacy = PinCrypto.isLegacyCiphertext(cipherText);
+
         // 1. 优先请求模块 App 进程使用其 TEE/Keystore 密钥解密
         try {
             Bundle extras = new Bundle();
@@ -249,16 +311,16 @@ public class SimUnlockModule extends XposedModule {
                 }
             }
         } catch (Throwable t) {
-            log(Log.ERROR, TAG, "remote decrypt failed", t);
+            log(Log.ERROR, TAG, "remote decrypt failed: " + t.getMessage());
         }
 
         // 2. 兼容旧格式：旧格式不依赖 UID，可在当前进程解密
-        try {
-            if (PinCrypto.isLegacyCiphertext(cipherText)) {
+        if (legacy) {
+            try {
                 return PinCrypto.decrypt(cipherText);
+            } catch (Throwable t) {
+                log(Log.ERROR, TAG, "legacy decrypt failed", t);
             }
-        } catch (Throwable t) {
-            log(Log.ERROR, TAG, "legacy decrypt failed", t);
         }
 
         return "";
