@@ -30,6 +30,11 @@
         <category android:name="android.intent.category.LAUNCHER" />
     </intent-filter>
 </activity-alias>
+<provider
+    android:name=".core.PinDecryptProvider"
+    android:authorities="cn.ltingyuanfang.simunlockmoudle.pin"
+    android:exported="true"
+    android:directBootAware="true" />
         
     </application>
 </manifest>

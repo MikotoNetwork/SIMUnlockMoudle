@@ -155,6 +155,7 @@ public class MainActivity extends Activity {
                     if (!isFinishing() && !isDestroyed()) {
                         updateFrameworkStatus(true);
                         refreshSlotBadges();
+                        migrateLegacyPinsIfNeeded();
                     }
                 });
             }
@@ -285,7 +286,7 @@ public class MainActivity extends Activity {
         headerBox.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("LSPosed API 102 · 本地硬件特征加密");
+        subtitle.setText("LSPosed API 102 · Android Keystore / TEE 加密");
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         subtitle.setTextColor(colorTextSecondary);
         subtitle.setPadding(0, dp(6), 0, 0);
@@ -329,7 +330,7 @@ public class MainActivity extends Activity {
 
         // 底部安全提示（启用背景图时自动套用半透明底衬）
         footerView = new TextView(this);
-        footerView.setText("安全提示：PIN 码仅在本地通过 AES-256-GCM 加密存储且永不输出至日志；每次开机每个卡槽严格仅尝试解锁一次，以防误填触发 PUK 锁。");
+        footerView.setText("安全提示：PIN 码由 Android Keystore（TEE/StrongBox）保护并以 AES-256-GCM 加密存储，永不输出至日志；每次开机每个卡槽严格仅尝试解锁一次，以防误填触发 PUK 锁。");
         footerView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         footerView.setLineSpacing(dp(4), 1f);
         footerView.setTextColor(colorTextSecondary);
@@ -1070,43 +1071,90 @@ public class MainActivity extends Activity {
     }
 
     private void savePins() {
-        if (xposedService == null) {
-            Toast.makeText(this, "模块未激活", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        try {
-            SharedPreferences prefs = xposedService.getRemotePreferences("sim_unlock");
-            SharedPreferences.Editor editor = prefs.edit();
-            int updatedCount = 0;
-
-            for (SlotRow row : slotRows) {
-                String pin = row.input.getText().toString().trim();
-                if (pin.isEmpty()) {
-                    continue;
-                }
-                if (pin.length() < 4 || pin.length() > 8) {
-                    Toast.makeText(this, "SIM " + (row.slotIndex + 1) + " PIN 长度应为 4-8 位", Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                editor.putString("pin_enc_slot_" + row.slotIndex, PinCrypto.encrypt(pin));
-                row.input.setText("");
-                updatedCount++;
-            }
-
-            if (updatedCount == 0) {
-                Toast.makeText(this, "未输入新的 PIN 码", Toast.LENGTH_SHORT).show();
-                return;
-            }
-
-            editor.remove("pin_enc");
-            editor.apply();
-            refreshSlotBadges();
-            Toast.makeText(this, "已加密保存（共更新 " + updatedCount + " 张卡）", Toast.LENGTH_SHORT).show();
-        } catch (Throwable e) {
-            Toast.makeText(this, "保存失败", Toast.LENGTH_SHORT).show();
-        }
+    final XposedService service = xposedService;
+    if (service == null) {
+        Toast.makeText(this, "模块未激活", Toast.LENGTH_SHORT).show();
+        return;
     }
 
+    final List<Integer> slotIndices = new ArrayList<>();
+    final List<String> pins = new ArrayList<>();
+
+    for (SlotRow row : slotRows) {
+        String pin = row.input.getText().toString().trim();
+        if (pin.isEmpty()) {
+            continue;
+        }
+        if (pin.length() < 4 || pin.length() > 8) {
+            Toast.makeText(
+                    this,
+                    "SIM " + (row.slotIndex + 1) + " PIN 长度应为 4-8 位",
+                    Toast.LENGTH_SHORT
+            ).show();
+            return;
+        }
+        slotIndices.add(row.slotIndex);
+        pins.add(pin);
+    }
+
+    if (pins.isEmpty()) {
+        Toast.makeText(this, "未输入新的 PIN 码", Toast.LENGTH_SHORT).show();
+        return;
+    }
+
+    saveButton.setEnabled(false);
+    saveButton.setAlpha(0.55f);
+
+    ioExecutor.execute(() -> {
+        try {
+            // 在模块 App 进程的 TEE/StrongBox Keystore 中加密
+            List<String> encryptedPins = new ArrayList<>();
+            for (String pin : pins) {
+                encryptedPins.add(PinCrypto.encrypt(pin));
+            }
+
+            SharedPreferences prefs = service.getRemotePreferences("sim_unlock");
+            SharedPreferences.Editor editor = prefs.edit();
+
+            for (int i = 0; i < slotIndices.size(); i++) {
+                editor.putString("pin_enc_slot_" + slotIndices.get(i), encryptedPins.get(i));
+            }
+
+            // 只有明确更新了卡槽 0 时，才删除旧版单卡键，避免误删 SIM 1 的旧配置
+            if (slotIndices.contains(0)) {
+                editor.remove("pin_enc");
+            }
+
+            editor.apply();
+
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                for (SlotRow row : slotRows) {
+                    if (slotIndices.contains(row.slotIndex)) {
+                        row.input.setText("");
+                    }
+                }
+                refreshSlotBadges();
+                updateFrameworkStatus(xposedService != null);
+                Toast.makeText(
+                        this,
+                        "已加密保存（共更新 " + slotIndices.size() + " 张卡）",
+                        Toast.LENGTH_SHORT
+                ).show();
+            });
+        } catch (Throwable e) {
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                updateFrameworkStatus(xposedService != null);
+                Toast.makeText(this, "保存失败", Toast.LENGTH_SHORT).show();
+            });
+        }
+    });
+}
     private int detectSlotCount() {
         try {
             TelephonyManager tm = getSystemService(TelephonyManager.class);
@@ -1183,4 +1231,68 @@ public class MainActivity extends Activity {
             this.clearBtn = clearBtn;
         }
     }
+    
+    /**
+ * 将旧版基于 Build 特征派生的密文迁移为 TEE/Keystore 的 v2 密文。
+ * 旧密文仍可被 PinCrypto.decrypt 兼容解密，但迁移后才真正享受 Keystore 保护。
+ */
+private void migrateLegacyPinsIfNeeded() {
+    final XposedService service = xposedService;
+    if (service == null) {
+        return;
+    }
+    final int slotCount = slotRows.size();
+
+    ioExecutor.execute(() -> {
+        try {
+            SharedPreferences prefs = service.getRemotePreferences("sim_unlock");
+            SharedPreferences.Editor editor = prefs.edit();
+            boolean changed = false;
+
+            for (int slot = 0; slot < slotCount; slot++) {
+                String key = "pin_enc_slot_" + slot;
+                String val = prefs.getString(key, null);
+                if (val != null && !val.isEmpty() && PinCrypto.isLegacyCiphertext(val)) {
+                    try {
+                        String pin = PinCrypto.decrypt(val);
+                        if (pin != null && !pin.isEmpty()) {
+                            editor.putString(key, PinCrypto.encrypt(pin));
+                            changed = true;
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+
+            // 兼容旧版单卡键 pin_enc
+            String legacy = prefs.getString("pin_enc", null);
+            if (legacy != null && !legacy.isEmpty()) {
+                try {
+                    String pin = PinCrypto.decrypt(legacy);
+                    if (pin != null && !pin.isEmpty()) {
+                        String slot0Key = "pin_enc_slot_0";
+                        String current = prefs.getString(slot0Key, null);
+                        if (current == null || current.isEmpty()
+                                || PinCrypto.isLegacyCiphertext(current)) {
+                            editor.putString(slot0Key, PinCrypto.encrypt(pin));
+                        }
+                        editor.remove("pin_enc");
+                        changed = true;
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+
+            if (changed) {
+                editor.apply();
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        refreshSlotBadges();
+                    }
+                });
+            }
+        } catch (Throwable ignored) {
+        }
+    });
+}
 }

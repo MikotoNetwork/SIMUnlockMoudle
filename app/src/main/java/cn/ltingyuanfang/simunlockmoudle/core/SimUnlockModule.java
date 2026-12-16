@@ -22,7 +22,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.telephony.SubscriptionInfo;
 import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyManager;
@@ -43,14 +45,22 @@ import io.github.libxposed.api.XposedModule;
  * LSPosed API 102 模块入口（支持单卡/双卡独立配置，每卡槽每次开机仅尝试解锁一次）
  * @author 猫薄荷与风
  * @see io.github.libxposed.api.XposedModule
- * @version 1.1
+ * @version 2.0
  * @sine 1.0
  */
 public class SimUnlockModule extends XposedModule {
 
     private static final String TAG = "SimAutoUnlock";
     private static final Set<Integer> ATTEMPTED_SLOTS = ConcurrentHashMap.newKeySet();
-    private static final ScheduledExecutorService EXECUTOR = Executors.newSingleThreadScheduledExecutor();
+    private static final ScheduledExecutorService EXECUTOR =
+            Executors.newSingleThreadScheduledExecutor();
+
+    // 与 PinDecryptProvider 保持一致
+    private static final String PIN_PROVIDER_AUTHORITY =
+            "cn.ltingyuanfang.simunlockmoudle.pin";
+    private static final String PIN_PROVIDER_METHOD_DECRYPT = "decrypt";
+    private static final String PIN_PROVIDER_KEY_CIPHER = "cipher";
+    private static final String PIN_PROVIDER_KEY_PIN = "pin";
 
     @Override
     public void onPackageReady(@NonNull PackageReadyParam param) {
@@ -83,7 +93,10 @@ public class SimUnlockModule extends XposedModule {
                 if (!"PIN_REQUIRED".equals(intent.getStringExtra("ss"))) {
                     return;
                 }
-                int subId = intent.getIntExtra("subscription", SubscriptionManager.INVALID_SUBSCRIPTION_ID);
+                int subId = intent.getIntExtra(
+                        "subscription",
+                        SubscriptionManager.INVALID_SUBSCRIPTION_ID
+                );
                 int slot = extractSlotIndex(intent, subId);
                 if (slot >= 0) {
                     tryUnlockSlot(ctx, slot, subId);
@@ -99,7 +112,11 @@ public class SimUnlockModule extends XposedModule {
         }
 
         // 兜底：若广播在注册前已发出，开机 3 秒后遍历全部卡槽检查一次
-        EXECUTOR.schedule(() -> checkSlotsAndUnlock(context), 3, TimeUnit.SECONDS);
+        EXECUTOR.schedule(
+                () -> checkSlotsAndUnlock(context),
+                3,
+                TimeUnit.SECONDS
+        );
     }
 
     private int extractSlotIndex(Intent intent, int subId) {
@@ -110,7 +127,8 @@ public class SimUnlockModule extends XposedModule {
         if (slot < 0) {
             slot = intent.getIntExtra("slot", -1);
         }
-        if (slot < 0 && subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID
+        if (slot < 0
+                && subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID
                 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             slot = SubscriptionManager.getSlotIndex(subId);
         }
@@ -169,7 +187,7 @@ public class SimUnlockModule extends XposedModule {
         final String cipherText = encryptedPin;
         EXECUTOR.execute(() -> {
             try {
-                String pin = PinCrypto.decrypt(cipherText);
+                String pin = decryptPin(context, cipherText);
                 if (pin == null || pin.isEmpty()) {
                     return;
                 }
@@ -180,17 +198,69 @@ public class SimUnlockModule extends XposedModule {
                 int resolvedSubId = (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID)
                         ? subId
                         : resolveSubId(context, slotIndex);
-                TelephonyManager targetTm = (resolvedSubId != SubscriptionManager.INVALID_SUBSCRIPTION_ID)
-                        ? tm.createForSubscriptionId(resolvedSubId)
-                        : tm;
-                Method supplyPin = TelephonyManager.class.getMethod("supplyIccLockPin", String.class);
+                TelephonyManager targetTm =
+                        (resolvedSubId != SubscriptionManager.INVALID_SUBSCRIPTION_ID)
+                                ? tm.createForSubscriptionId(resolvedSubId)
+                                : tm;
+                Method supplyPin = TelephonyManager.class.getMethod(
+                        "supplyIccLockPin", String.class);
                 Object pinResult = getInvoker(supplyPin).invoke(targetTm, pin);
-                int resultType = (int) pinResult.getClass().getMethod("getResult").invoke(pinResult);
+                int resultType = (int) pinResult.getClass()
+                        .getMethod("getResult")
+                        .invoke(pinResult);
                 // 仅记录卡槽索引与状态码，严禁在日志中输出 PIN 或密文
-                log(Log.INFO, TAG, "SIM slot " + slotIndex + " unlock attempted, resultType=" + resultType);
+                log(Log.INFO, TAG,
+                        "SIM slot " + slotIndex
+                                + " unlock attempted, resultType=" + resultType);
             } catch (Throwable t) {
-                log(Log.ERROR, TAG, "SIM slot " + slotIndex + " unlock error", t);
+                log(Log.ERROR, TAG,
+                        "SIM slot " + slotIndex + " unlock error", t);
             }
         });
+    }
+
+    /**
+     * 解密 PIN。
+     *
+     * 新格式（v2:）必须由模块 App 进程通过 PinDecryptProvider 解密，
+     * 因为 Android Keystore 密钥按 UID 隔离，SystemUI 进程无法访问模块 App 的密钥。
+     *
+     * 旧格式不依赖 UID，可以在当前进程兼容解密，用于历史密文迁移。
+     */
+    private String decryptPin(Context context, String cipherText) {
+        if (cipherText == null || cipherText.isEmpty()) {
+            return "";
+        }
+
+        // 1. 优先请求模块 App 进程使用其 TEE/Keystore 密钥解密
+        try {
+            Bundle extras = new Bundle();
+            extras.putString(PIN_PROVIDER_KEY_CIPHER, cipherText);
+            Bundle result = context.getContentResolver().call(
+                    Uri.parse("content://" + PIN_PROVIDER_AUTHORITY),
+                    PIN_PROVIDER_METHOD_DECRYPT,
+                    null,
+                    extras
+            );
+            if (result != null) {
+                String pin = result.getString(PIN_PROVIDER_KEY_PIN);
+                if (pin != null) {
+                    return pin;
+                }
+            }
+        } catch (Throwable t) {
+            log(Log.ERROR, TAG, "remote decrypt failed", t);
+        }
+
+        // 2. 兼容旧格式：旧格式不依赖 UID，可在当前进程解密
+        try {
+            if (PinCrypto.isLegacyCiphertext(cipherText)) {
+                return PinCrypto.decrypt(cipherText);
+            }
+        } catch (Throwable t) {
+            log(Log.ERROR, TAG, "legacy decrypt failed", t);
+        }
+
+        return "";
     }
 }
