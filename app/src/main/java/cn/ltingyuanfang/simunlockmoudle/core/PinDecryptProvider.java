@@ -58,25 +58,26 @@ public class PinDecryptProvider extends ContentProvider {
     }
 
     private boolean isAllowedCaller() {
-        int uid = Binder.getCallingUid();
-        if (uid == Process.myUid()) {
-            return true;
-        }
-        if (uid == Process.SYSTEM_UID) {
-            return true;
-        }
-        PackageManager pm = getContext().getPackageManager();
-        String[] pkgs = pm.getPackagesForUid(uid);
-        if (pkgs != null) {
-            for (String p : pkgs) {
-                if ("com.android.systemui".equals(p)) {
-                    return true;
-                }
+    int uid = Binder.getCallingUid();
+    if (uid == Process.myUid()) {
+        return true;
+    }
+    if (uid == Process.SYSTEM_UID || uid == Process.PHONE_UID) {
+        return true;
+    }
+    PackageManager pm = getContext().getPackageManager();
+    String[] pkgs = pm.getPackagesForUid(uid);
+    if (pkgs != null) {
+        for (String p : pkgs) {
+            if ("com.android.systemui".equals(p)
+                    || "android".equals(p)
+                    || "com.android.phone".equals(p)) {
+                return true;
             }
         }
-        return false;
     }
-
+    return false;
+}
     @Override
     public Cursor query(Uri uri, String[] projection, String selection,
                         String[] selectionArgs, String sortOrder) {

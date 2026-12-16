@@ -35,6 +35,5 @@
     android:authorities="cn.ltingyuanfang.simunlockmoudle.pin"
     android:exported="true"
     android:directBootAware="true" />
-        
-    </application>
+ </application>
 </manifest>
