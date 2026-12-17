@@ -75,10 +75,148 @@ jobs:
           path: app/build/outputs/apk/**/*.apk
           if-no-files-found: error
 
-      # ======= 自动推 Releases 的步骤 =======
+      # ======= 主仓库自动推 Releases =======
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           files: app/build/outputs/apk/**/*.apk
           generate_release_notes: true
+
+      # ======= 准备索引仓库展示用 APK（SIM_x.y.apk） =======
+      - name: Prepare Index Repo APK
+        if: startsWith(github.ref, 'refs/tags/v')
+        id: prepare_apk
+        run: |
+          set -e
+          TAG="${GITHUB_REF_NAME}"
+          VER="${TAG#v}"
+
+          RELEASE_APK=$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' 2>/dev/null | head -n 1 || true)
+          if [ -n "$RELEASE_APK" ]; then
+            SRC_APK="$RELEASE_APK"
+          else
+            SRC_APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' 2>/dev/null | head -n 1 || true)
+          fi
+
+          if [ -z "$SRC_APK" ]; then
+            echo "::error::No APK found under app/build/outputs/apk/"
+            exit 1
+          fi
+
+          OUT_APK="SIM_${VER}.apk"
+          cp "$SRC_APK" "$OUT_APK"
+
+          echo "index_apk=${OUT_APK}" >> "$GITHUB_OUTPUT"
+          echo "main_apk=$(basename "$SRC_APK")" >> "$GITHUB_OUTPUT"
+          echo "Prepared ${OUT_APK} from ${SRC_APK}"
+
+      # ======= 同步 module.prop 到 Xposed-Modules-Repo =======
+      - name: Sync module.prop to Xposed-Modules-Repo
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          XPOSED_REPO_TOKEN: ${{ secrets.XPOSED_REPO_TOKEN }}
+        run: |
+          set -e
+          if [ -z "$XPOSED_REPO_TOKEN" ]; then
+            echo "::error::Secret XPOSED_REPO_TOKEN is missing"
+            exit 1
+          fi
+
+          TAG="${GITHUB_REF_NAME}"
+          REPO_URL="https://x-access-token:${XPOSED_REPO_TOKEN}@github.com/Xposed-Modules-Repo/cn.ltingyuanfang.simunlockmoudle.git"
+
+          rm -rf xposed-index
+          git clone "$REPO_URL" xposed-index
+          cp "$GITHUB_WORKSPACE/app/src/main/resources/META-INF/xposed/module.prop" xposed-index/module.prop
+
+          cd xposed-index
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if ! git diff --quiet -- module.prop; then
+            git add module.prop
+            git commit -m "Sync module.prop for ${TAG}"
+            git push
+          else
+            echo "module.prop unchanged, skip commit"
+          fi
+
+      # ======= 读取主仓库刚生成的 Release 说明 =======
+      - name: Fetch Main Repo Release Notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          TAG="${GITHUB_REF_NAME}"
+          rm -f release_body.md
+
+          for i in 1 2 3 4 5; do
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body -q .body > release_body.md 2>/dev/null && [ -s release_body.md ]; then
+              break
+            fi
+            sleep 2
+          done
+
+          if [ ! -s release_body.md ]; then
+            if [ -f CHANGELOG.md ]; then
+              cp CHANGELOG.md release_body.md
+            else
+              echo "Release ${TAG}" > release_body.md
+            fi
+          fi
+
+      # ======= 在 Xposed-Modules-Repo 创建同 tag Release =======
+      - name: Create Release in Xposed-Modules-Repo
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        with:
+          repository: Xposed-Modules-Repo/cn.ltingyuanfang.simunlockmoudle
+          token: ${{ secrets.XPOSED_REPO_TOKEN }}
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          body_path: release_body.md
+          overwrite_files: true
+          files: ${{ steps.prepare_apk.outputs.index_apk }}
+
+      # ======= 自动更新主仓库 main 分支的 update.json =======
+      - name: Update update.json on main
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          MAIN_APK: ${{ steps.prepare_apk.outputs.main_apk }}
+        run: |
+          set -e
+          TAG="${GITHUB_REF_NAME}"
+          MODULE_PROP="app/src/main/resources/META-INF/xposed/module.prop"
+
+          VERSION_CODE=$(grep -E '^versionCode=' "$MODULE_PROP" | cut -d= -f2 | tr -d '\r' | tr -d ' ')
+          if [ -z "$VERSION_CODE" ]; then
+            echo "::warning::versionCode not found in module.prop, skip update.json"
+            exit 0
+          fi
+
+          git fetch origin main
+          rm -rf main-worktree
+          git worktree add main-worktree origin/main
+
+          cd main-worktree
+          cat > update.json <<EOF
+          {
+            "version": "${TAG}",
+            "versionCode": ${VERSION_CODE},
+            "zipUrl": "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${MAIN_APK}",
+            "changelog": "https://github.com/${GITHUB_REPOSITORY}/releases/latest"
+          }
+          EOF
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add update.json
+
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: update update.json for ${TAG} [skip ci]"
+            git push origin HEAD:main || echo "::warning::Failed to push update.json to main"
+          else
+            echo "update.json unchanged"
+          fi
