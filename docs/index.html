@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SIM Unlock — 基于 libxposed API 102 的 SIM 卡自动解锁模块</title>
-  <meta name="description" content="基于 libxposed API 102 开发的轻量级 Android SIM 卡自动解锁模块，纯 Java 编写，支持单卡/双卡独立配置与 AES-256-GCM 硬件特征派生加密。" />
+  <meta name="description" content="基于 libxposed API 102 开发的轻量级 Android SIM 卡自动解锁模块，纯 Java 编写，支持单卡/双卡独立配置、Android Keystore / TEE 加密与 AIDL Binder 跨进程安全传输。" />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <style>
     :root {
@@ -50,7 +50,7 @@
           <path d="M6,8h9V6q0-1.25-0.88-2.13T12,3T9.88,3.88T9,6H7Q7,3.92 8.46,2.46T12,1t3.54,1.46T17,6V8h1q0.82,0 1.41,0.59T20,10V20q0,0.82-0.59,1.41T18,22H6q-0.82,0-1.41-0.59T4,20V10Q4,9.17 4.59,8.59T6,8ZM6,20H18V10H6V20Zm7.41-3.59Q14,15.83 14,15t-0.59-1.41T12,13t-1.41,0.59Q10,14.18 10,15t0.59,1.41T12,17t1.41-0.59ZM6,20V10V20Z"/>
           </svg>        
         </span>
-        <span class="font-semibold tracking-tight text-base sm:text-lg">SIM  Unlock</span>
+        <span class="font-semibold tracking-tight text-base sm:text-lg">SIM Unlock</span>
       </a>
 
       <nav class="hidden md:flex items-center gap-6 text-sm text-slate-300">
@@ -102,23 +102,26 @@
           <span class="inline-flex items-center rounded-full border border-sky-500/30 bg-sky-500/10 px-3 py-1 text-xs font-medium text-sky-300">
             libxposed API 102
           </span>
+          <span class="inline-flex items-center rounded-full border border-cyan-500/30 bg-cyan-500/10 px-3 py-1 text-xs font-medium text-cyan-300">
+            Android Keystore / TEE
+          </span>
+          <span class="inline-flex items-center rounded-full border border-violet-500/30 bg-violet-500/10 px-3 py-1 text-xs font-medium text-violet-300">
+            AIDL Binder
+          </span>
           <span class="inline-flex items-center rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-300">
             Apache License 2.0
-          </span>
-          <span class="inline-flex items-center rounded-full border border-slate-700 bg-slate-800/80 px-3 py-1 text-xs font-medium text-slate-300">
-            Pure Java
           </span>
         </div>
 
         <h1 class="text-3xl sm:text-5xl font-bold tracking-tight text-white leading-tight">
           开机自动解锁 SIM PIN<br>
           <span class="bg-gradient-to-r from-sky-400 to-emerald-400 bg-clip-text text-transparent">
-            轻量、安全、单双卡自适应
+            TEE 硬件加密 · 轻量 · 单双卡自适应
           </span>
         </h1>
 
         <p class="text-base sm:text-lg text-slate-300 leading-relaxed max-w-2xl">
-          基于现代 <a href="https://libxposed.github.io/api/io/github/libxposed/api/package-summary.html" target="_blank" rel="noopener noreferrer" class="text-sky-400 hover:underline">libxposed API 102</a> 构建的极简 LSPosed 模块。通过 SystemUI 标准广播与卡槽兜底检测自动完成 SIM 解锁，密码经设备硬件特征派生密钥本地加密，日志零明文泄露。
+          基于现代 <a href="https://libxposed.github.io/api/io/github/libxposed/api/package-summary.html" target="_blank" rel="noopener noreferrer" class="text-sky-400 hover:underline">libxposed API 102</a> 构建的极简 LSPosed 模块。PIN 码由 SystemUI 注入进程内的 Android Keystore（优先 StrongBox / TEE）以不可导出 AES-256-GCM 密钥加密，界面与 SystemUI 之间通过 AIDL Binder 通信，系统广播不携带 PIN 明文。
         </p>
 
         <div class="flex flex-wrap gap-3 pt-1">
@@ -194,7 +197,7 @@
           </div>
           <h3 class="text-base font-semibold text-white">现代 libxposed API 102</h3>
           <p class="mt-2 text-sm text-slate-400 leading-relaxed">
-            采用全新拦截器链模型与 <code class="text-sky-300">ExceptionMode.PROTECTIVE</code> 保护模式，彻底告别旧版 XposedBridge，Hook 异常不会导致 SystemUI 崩溃。
+            采用全新拦截器链模型与 <code class="text-sky-300">ExceptionMode.PROTECTIVE</code> 保护模式，Hook 异常不会导致 SystemUI 崩溃。
           </p>
         </article>
 
@@ -207,7 +210,7 @@
           </div>
           <h3 class="text-base font-semibold text-white">跨 ROM 通用兼容</h3>
           <p class="mt-2 text-sm text-slate-400 leading-relaxed">
-            不依赖各家 ROM 私有锁屏类，通过 <code class="text-emerald-300">SIM_STATE_CHANGED</code> 广播与开机 3 秒主动卡槽检查双重触发，已实测兼容 ColorOS 等定制系统。
+            不依赖私有锁屏类，通过 <code class="text-emerald-300">SIM_STATE_CHANGED</code> 广播、开机兜底检查与 <code class="text-emerald-300">USER_UNLOCKED</code> 补查触发，已适配 ColorOS 等定制系统。
           </p>
         </article>
 
@@ -220,7 +223,7 @@
           </div>
           <h3 class="text-base font-semibold text-white">单卡 / 双卡独立配置</h3>
           <p class="mt-2 text-sm text-slate-400 leading-relaxed">
-            主界面自动识别设备卡槽数量，为 SIM 1 与 SIM 2 分别加密存储 PIN 码；留空的卡槽自动跳过，互不干扰。
+            主界面自动识别卡槽数量，为 SIM 1 与 SIM 2 分别加密保存 PIN；留空卡槽自动跳过，互不干扰。
           </p>
         </article>
 
@@ -231,9 +234,9 @@
               <path d="M12 8v4M12 16h.01" />
             </svg>
           </div>
-          <h3 class="text-base font-semibold text-white">单次尝试防锁卡</h3>
+          <h3 class="text-base font-semibold text-white">单次尝试防 PUK 锁</h3>
           <p class="mt-2 text-sm text-slate-400 leading-relaxed">
-            按卡槽索引记录解锁状态，每次开机每个卡槽严格仅尝试解锁一次，避免因忘记更新 PIN 导致反复重试耗尽次数并触发 PUK 锁定。
+            只有在成功解密并真正调用 <code class="text-amber-300">supplyIccLockPin</code> 时才记录卡槽已尝试；Direct Boot 临时失败只重试本地解密，不向基带重复提交 PIN。
           </p>
         </article>
 
@@ -244,9 +247,9 @@
               <path d="M7 11V7a5 5 0 0 1 10 0v4" />
             </svg>
           </div>
-          <h3 class="text-base font-semibold text-white">硬件特征派生密钥</h3>
+          <h3 class="text-base font-semibold text-white">Android Keystore / TEE 加密</h3>
           <p class="mt-2 text-sm text-slate-400 leading-relaxed">
-            组合设备稳定硬件属性、应用 UUID 盐值与 16 字节随机 Salt，经 100,000 次 PBKDF2-HMAC-SHA256 派生 AES-256-GCM 密钥，换机无法直接解密。
+            由 SystemUI UID 持有不可导出 AES-256-GCM 密钥，优先 StrongBox，不可用时回退 TEE / Keystore；不再依赖可被 Root 伪造的 <code class="text-cyan-300">Build.*</code> 硬件特征。
           </p>
         </article>
 
@@ -258,9 +261,9 @@
               <line x1="1" y1="1" x2="23" y2="23" />
             </svg>
           </div>
-          <h3 class="text-base font-semibold text-white">零敏感日志输出</h3>
+          <h3 class="text-base font-semibold text-white">AIDL Binder · 零敏感日志</h3>
           <p class="mt-2 text-sm text-slate-400 leading-relaxed">
-            运行日志仅记录注入状态、卡槽编号与系统返回的状态码（如 <code class="text-rose-300">resultType=0</code>），绝不输出任何 PIN 明文或密文。
+            PIN 明文仅通过 AIDL 同步调用传输并校验调用方 UID 与 <code class="text-rose-300">control_token</code>；日志仅输出卡槽编号与结果状态码，绝不打印 PIN 或密文。
           </p>
         </article>
       </div>
@@ -278,22 +281,22 @@
           <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-4">
             <div class="text-xs font-mono text-sky-400 mb-1">STEP 01</div>
             <div class="font-semibold text-white text-sm">主界面输入 PIN</div>
-            <p class="mt-1.5 text-xs text-slate-400 leading-relaxed">按卡槽分别录入，密码框遮蔽输入，空值自动清理对应卡槽记录。</p>
+            <p class="mt-1.5 text-xs text-slate-400 leading-relaxed">按卡槽录入 PIN，明文仅暂存于模块应用内存，不写入广播 Intent。</p>
           </div>
           <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-4">
             <div class="text-xs font-mono text-sky-400 mb-1">STEP 02</div>
-            <div class="font-semibold text-white text-sm">PBKDF2 派生密钥</div>
-            <p class="mt-1.5 text-xs text-slate-400 leading-relaxed">结合硬件特征 + UUID 盐值 + 随机 16B Salt，100,000 次迭代生成 AES-256 密钥。</p>
+            <div class="font-semibold text-white text-sm">AIDL 握手获取 Binder</div>
+            <p class="mt-1.5 text-xs text-slate-400 leading-relaxed">通过定向广播交换随机 <code class="text-sky-300">control_token</code> 与 <code class="text-sky-300">IPinCryptoService</code> Binder。</p>
           </div>
           <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-4">
             <div class="text-xs font-mono text-sky-400 mb-1">STEP 03</div>
-            <div class="font-semibold text-white text-sm">RemotePreferences</div>
-            <p class="mt-1.5 text-xs text-slate-400 leading-relaxed">AES-256-GCM 加密为 Base64 密文，经 libxposed Service 安全同步给框架。</p>
+            <div class="font-semibold text-white text-sm">SystemUI TEE 加密</div>
+            <p class="mt-1.5 text-xs text-slate-400 leading-relaxed">校验调用方 UID + token，在 SystemUI 进程内由 Keystore / StrongBox 加密返回密文。</p>
           </div>
           <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-4">
             <div class="text-xs font-mono text-emerald-400 mb-1">STEP 04</div>
-            <div class="font-semibold text-white text-sm">SystemUI 单次解锁</div>
-            <p class="mt-1.5 text-xs text-slate-400 leading-relaxed">开机检测到 PIN 锁后内存解密并调用 <code class="text-emerald-300">supplyIccLockPin</code>，每卡限试一次。</p>
+            <div class="font-semibold text-white text-sm">RemotePreferences 同步</div>
+            <p class="mt-1.5 text-xs text-slate-400 leading-relaxed">模块应用将密文写入 RemotePreferences；开机 SystemUI 本地解密并单次调用 <code class="text-emerald-300">supplyIccLockPin</code>。</p>
           </div>
         </div>
       </div>
@@ -303,7 +306,7 @@
     <section id="guide" class="py-12 border-t border-slate-800/80">
       <div class="mb-8">
         <h2 class="text-2xl sm:text-3xl font-bold text-white">快速使用指南</h2>
-        <p class="mt-2 text-sm sm:text-base text-slate-400">四步完成部署，支持 Android 13+ 与 Modern Xposed API 102</p>
+        <p class="mt-2 text-sm sm:text-base text-slate-400">几步完成部署，支持 Android 13+ 与 Modern Xposed API 102</p>
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -319,20 +322,20 @@
             <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sky-500/20 text-xs font-bold text-sky-300">2</span>
             <div>
               <h3 class="text-sm font-semibold text-white">在 LSPosed 中启用并勾选作用域</h3>
-              <p class="mt-1 text-xs sm:text-sm text-slate-400">打开 LSPosed 管理器 → 模块，启用本模块并确认已勾选 <strong>系统界面 (com.android.systemui)</strong>。</p>
+              <p class="mt-1 text-xs sm:text-sm text-slate-400">打开 LSPosed 管理器 → 模块，启用本模块并确认已勾选 <strong>系统界面 (com.android.systemui)</strong>，随后重启手机。</p>
             </div>
           </div>
           <div class="flex gap-3.5">
             <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-sky-500/20 text-xs font-bold text-sky-300">3</span>
             <div>
               <h3 class="text-sm font-semibold text-white">加密保存各卡槽 PIN 码</h3>
-              <p class="mt-1 text-xs sm:text-sm text-slate-400">打开模块主界面，为需要自动解锁的卡槽输入 PIN（不解锁的卡槽留空），点击「加密保存」。</p>
+              <p class="mt-1 text-xs sm:text-sm text-slate-400">打开模块主界面，为需要自动解锁的卡槽输入 PIN（不用的卡槽留空），点击「加密保存配置」。</p>
             </div>
           </div>
           <div class="flex gap-3.5">
             <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-xs font-bold text-emerald-300">4</span>
             <div>
-              <h3 class="text-sm font-semibold text-white">重启设备生效</h3>
+              <h3 class="text-sm font-semibold text-white">重启设备验证自动解锁</h3>
               <p class="mt-1 text-xs sm:text-sm text-slate-400">重启手机后自动解锁；可在 LSPosed 日志中搜索 <code class="text-sky-300">SimAutoUnlock</code> 查看结果码。</p>
             </div>
           </div>
@@ -347,7 +350,7 @@
                 <tbody class="divide-y divide-slate-800">
                   <tr>
                     <td class="py-2.5 pr-4 text-slate-400 whitespace-nowrap">最低系统版本</td>
-                    <td class="py-2.5 text-slate-100 font-medium">Android 13(minSdk 33)</td>
+                    <td class="py-2.5 text-slate-100 font-medium">Android 13 (minSdk 33)</td>
                   </tr>
                   <tr>
                     <td class="py-2.5 pr-4 text-slate-400 whitespace-nowrap">Xposed 框架</td>
@@ -356,6 +359,10 @@
                   <tr>
                     <td class="py-2.5 pr-4 text-slate-400 whitespace-nowrap">模块作用域</td>
                     <td class="py-2.5 font-mono text-xs text-sky-300">com.android.systemui</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2.5 pr-4 text-slate-400 whitespace-nowrap">加密方案</td>
+                    <td class="py-2.5 text-slate-100 font-medium">Android Keystore / TEE AES-256-GCM</td>
                   </tr>
                   <tr>
                     <td class="py-2.5 pr-4 text-slate-400 whitespace-nowrap">构建工具链</td>
@@ -370,7 +377,7 @@
             </div>
           </div>
           <p class="mt-4 text-xs text-slate-500">
-            提示：修改 SIM 卡 PIN 后请及时在模块内同步更新；密钥绑定本机硬件特征，跨设备迁移配置需重新录入。
+            提示：覆盖升级或修改 SIM 卡 PIN 后请及时重启并在模块内重新保存；Keystore 密钥绑定设备与 SystemUI UID，跨设备或清除数据后需重新录入。
           </p>
         </div>
       </div>
@@ -381,10 +388,10 @@
       <div class="mb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h2 class="text-2xl sm:text-3xl font-bold text-white">构建与开发配置</h2>
-          <p class="mt-2 text-sm sm:text-base text-slate-400">核心依赖、R8 混淆排除规则与模块元数据一览</p>
+          <p class="mt-2 text-sm sm:text-base text-slate-400">核心依赖、AIDL、R8 混淆排除规则与模块元数据一览</p>
         </div>
         <div class="inline-flex rounded-xl bg-slate-900 p-1 border border-slate-800 text-xs sm:text-sm self-start">
-          <button type="button" data-tab="gradle" class="code-tab rounded-lg px-3 py-1.5 font-medium bg-sky-500/20 text-sky-300 transition-colors">Gradle 依赖</button>
+          <button type="button" data-tab="gradle" class="code-tab rounded-lg px-3 py-1.5 font-medium bg-sky-500/20 text-sky-300 transition-colors">Gradle 与 AIDL</button>
           <button type="button" data-tab="proguard" class="code-tab rounded-lg px-3 py-1.5 font-medium text-slate-400 hover:text-white transition-colors">R8 混淆规则</button>
           <button type="button" data-tab="meta" class="code-tab rounded-lg px-3 py-1.5 font-medium text-slate-400 hover:text-white transition-colors">META-INF 配置</button>
         </div>
@@ -419,6 +426,9 @@
           </li>
           <li>
             <strong class="text-white">禁止商用与贩卖：</strong>本项目完全免费开源，严禁任何个人或组织将本项目代码、编译产物（APK）或其修改版本用于商业用途、收费分发、捆绑销售或倒卖牟利。
+          </li>
+          <li>
+            <strong class="text-white">威胁模型说明：</strong>Keystore / TEE 方案可防止配置被拷贝离线爆破、伪造设备特征与跨设备迁移解密；但无法防御已获取 Root 权限并在运行时 Hook、读取内存或拦截 Binder 事务的本地攻击者，PIN 最终仍需以明文提交给基带。
           </li>
         </ul>
       </div>
@@ -479,7 +489,7 @@
         ],
         logs: [
           '[INFO] Hooked SystemUI Application.onCreate',
-          '[INFO] 等待设备开机 SIM_STATE_CHANGED 广播...'
+          '[INFO] AIDL Binder 就绪，等待开机 SIM 状态广播...'
         ]
       };
 
@@ -506,7 +516,7 @@
         }));
         simState.logs = [
           '[INFO] Hooked SystemUI Application.onCreate',
-          '[INFO] 等待 SIM 状态广播（每卡每次开机限试一次）...'
+          '[INFO] 等待 SIM 状态广播（TEE 解密失败不占位，仅提交基带后限试一次）...'
         ];
         btnSimulateBoot.disabled = false;
         btnSimulateBoot.classList.remove('opacity-50', 'cursor-not-allowed');
@@ -537,7 +547,9 @@
         }).join('');
 
         simLogOutput.innerHTML = simState.logs.map((line) => {
-          const color = line.includes('resultType=0') ? 'text-emerald-400' : 'text-slate-300';
+          const color = line.includes('resultType=0')
+            ? 'text-emerald-400'
+            : (line.includes('Keystore') || line.includes('TEE') ? 'text-sky-300' : 'text-slate-300');
           return '<div class="' + color + '">' + line + '</div>';
         }).join('');
       }
@@ -569,7 +581,7 @@
           const startDelay = 350 + idx * 750;
           simTimers.push(setTimeout(() => {
             slot.status = 'unlocking';
-            slot.badge = 'AES-GCM 解密中...';
+            slot.badge = 'Keystore / TEE 解密中...';
             renderSim();
           }, startDelay));
 
@@ -589,8 +601,8 @@
       // 4. 开发配置代码片段切换与复制
       const snippets = {
         gradle: {
-          title: 'app/build.gradle.kts',
-          code: `// settings.gradle.kts 需包含 mavenCentral()\ndependencies {\n    compileOnly("io.github.libxposed:api:102.0.0")\n    implementation("io.github.libxposed:service:102.0.1")\n}`
+          title: 'app/build.gradle.kts + AIDL',
+          code: `// settings.gradle.kts 需包含 mavenCentral()\nandroid {\n    buildFeatures {\n        viewBinding = true\n        aidl = true\n    }\n}\n\ndependencies {\n    compileOnly("io.github.libxposed:api:102.0.0")\n    implementation("io.github.libxposed:service:102.0.0")\n    implementation("com.google.android.material:material:1.9.0")\n    implementation("androidx.appcompat:appcompat:1.6.1")\n}\n\n// AIDL 路径：\n// app/src/main/aidl/cn/ltingyuanfang/simunlockmoudle/core/IPinCryptoService.aidl\n// interface IPinCryptoService { String encryptPin(String token, int slot, String pin); }`
         },
         proguard: {
           title: 'app/proguard-rules.pro',
