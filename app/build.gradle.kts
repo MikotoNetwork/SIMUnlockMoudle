@@ -202,8 +202,8 @@ android {
         applicationId = "cn.ltingyuanfang.simunlockmoudle"
         minSdk = 33
         targetSdk = 37
-        versionCode = 21
-        versionName = "3.0"
+        versionCode = 22
+        versionName = "3.1"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -254,6 +254,7 @@ android {
 
     buildFeatures {
         viewBinding = true
+        aidl = true
     }
 
     packaging {

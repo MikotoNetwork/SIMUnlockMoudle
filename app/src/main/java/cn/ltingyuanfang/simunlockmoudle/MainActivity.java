@@ -17,11 +17,9 @@ package cn.ltingyuanfang.simunlockmoudle;
 
 import android.app.ActionBar;
 import android.app.Activity;
-import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -40,7 +38,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.IBinder;
 import android.os.Looper;
+import android.os.ResultReceiver;
 import android.provider.MediaStore;
 import android.telephony.TelephonyManager;
 import android.text.InputType;
@@ -68,18 +68,20 @@ import androidx.annotation.NonNull;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
+import cn.ltingyuanfang.simunlockmoudle.core.IPinCryptoService;
 import io.github.libxposed.service.XposedService;
 import io.github.libxposed.service.XposedServiceHelper;
 
 /**
  * 模块配置主界面
+ * @author 猫薄荷与风
+ *@ version 2.0
  */
 public class MainActivity extends Activity {
 
@@ -97,17 +99,11 @@ public class MainActivity extends Activity {
     private static final String BG_IMAGE_FILE_NAME = "custom_bg.jpg";
 
     // 与 SimUnlockModule 保持一致
-    private static final String ACTION_ENCRYPT_PIN =
-            "cn.ltingyuanfang.simunlockmoudle.ACTION_ENCRYPT_PIN";
-    private static final String ACTION_ENCRYPT_RESULT =
-            "cn.ltingyuanfang.simunlockmoudle.ACTION_ENCRYPT_RESULT";
+    private static final String ACTION_BIND_CRYPTO =
+            "cn.ltingyuanfang.simunlockmoudle.ACTION_BIND_CRYPTO";
     private static final String EXTRA_TOKEN = "token";
-    private static final String EXTRA_REQUEST_ID = "request_id";
-    private static final String EXTRA_SLOT = "slot";
-    private static final String EXTRA_PIN = "pin";
-    private static final String EXTRA_CIPHER = "cipher";
-    private static final String EXTRA_SUCCESS = "success";
-    private static final String EXTRA_ERROR = "error";
+    private static final String EXTRA_RECEIVER = "receiver";
+    private static final String EXTRA_BINDER = "binder";
     private static final String PREF_CONTROL_TOKEN = "control_token";
     private static final String SYSTEMUI_PACKAGE = "com.android.systemui";
     private static final long ENCRYPT_TIMEOUT_MS = 5000L;
@@ -116,11 +112,9 @@ public class MainActivity extends Activity {
     private final List<SlotRow> slotRows = new ArrayList<>();
     private final List<LinearLayout> cardLayouts = new ArrayList<>();
 
-    private final Map<String, Integer> pendingEncryptRequests = new HashMap<>();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private Runnable pendingTimeoutRunnable;
-    private BroadcastReceiver encryptResultReceiver;
     private String controlToken;
+    private IPinCryptoService cryptoService;
 
     private XposedService xposedService;
 
@@ -170,7 +164,6 @@ public class MainActivity extends Activity {
         setContentView(buildContentView());
         setupSystemBars();
         loadSavedBackgroundAsync();
-        registerEncryptResultReceiver();
 
         XposedServiceHelper.registerListener(new XposedServiceHelper.OnServiceListener() {
             @Override
@@ -181,6 +174,8 @@ public class MainActivity extends Activity {
                         updateFrameworkStatus(true);
                         refreshSlotBadges();
                         ensureControlToken();
+                        cryptoService = null;
+                        requestCryptoService(null, null);
                     }
                 });
             }
@@ -189,6 +184,7 @@ public class MainActivity extends Activity {
             public void onServiceDied(@NonNull XposedService service) {
                 if (xposedService == service) {
                     xposedService = null;
+                    cryptoService = null;
                     runOnUiThread(() -> {
                         if (!isFinishing() && !isDestroyed()) {
                             updateFrameworkStatus(false);
@@ -202,12 +198,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        if (encryptResultReceiver != null) {
-            try {
-                unregisterReceiver(encryptResultReceiver);
-            } catch (Throwable ignored) {
-            }
-        }
         mainHandler.removeCallbacksAndMessages(null);
         ioExecutor.shutdownNow();
     }
@@ -221,68 +211,6 @@ public class MainActivity extends Activity {
                 saveAndApplyBackground(uri);
             }
         }
-    }
-
-    private void registerEncryptResultReceiver() {
-        encryptResultReceiver = new BroadcastReceiver() {
-            @Override
-            public void onReceive(Context context, Intent intent) {
-                if (!ACTION_ENCRYPT_RESULT.equals(intent.getAction())) {
-                    return;
-                }
-                String token = intent.getStringExtra(EXTRA_TOKEN);
-                if (controlToken == null || !controlToken.equals(token)) {
-                    return;
-                }
-                String requestId = intent.getStringExtra(EXTRA_REQUEST_ID);
-                if (requestId == null) {
-                    return;
-                }
-                Integer slot = pendingEncryptRequests.remove(requestId);
-                if (slot == null) {
-                    return;
-                }
-
-                boolean success = intent.getBooleanExtra(EXTRA_SUCCESS, false);
-                String cipher = intent.getStringExtra(EXTRA_CIPHER);
-                if (success && cipher != null && xposedService != null) {
-                    try {
-                        // 模块 App 进程负责写入 RemotePreferences
-                        SharedPreferences prefs = xposedService.getRemotePreferences("sim_unlock");
-                        SharedPreferences.Editor editor = prefs.edit();
-                        editor.putString("pin_enc_slot_" + slot, cipher);
-                        if (slot == 0) {
-                            editor.remove("pin_enc");
-                        }
-                        editor.commit();
-
-                        for (SlotRow row : slotRows) {
-                            if (row.slotIndex == slot) {
-                                row.input.setText("");
-                                break;
-                            }
-                        }
-                    } catch (Throwable t) {
-                        Toast.makeText(MainActivity.this, "写入配置失败", Toast.LENGTH_SHORT).show();
-                    }
-                } else {
-                    String error = intent.getStringExtra(EXTRA_ERROR);
-                    Toast.makeText(
-                            MainActivity.this,
-                            "SIM " + (slot + 1) + " 加密保存失败"
-                                    + (error != null ? "：" + error : ""),
-                            Toast.LENGTH_SHORT
-                    ).show();
-                }
-
-                if (pendingEncryptRequests.isEmpty()) {
-                    finishPendingSave();
-                }
-            }
-        };
-
-        IntentFilter filter = new IntentFilter(ACTION_ENCRYPT_RESULT);
-        registerReceiver(encryptResultReceiver, filter, Context.RECEIVER_EXPORTED);
     }
 
     private String ensureControlToken() {
@@ -303,18 +231,60 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void finishPendingSave() {
-        if (pendingTimeoutRunnable != null) {
-            mainHandler.removeCallbacks(pendingTimeoutRunnable);
-            pendingTimeoutRunnable = null;
+    private void requestCryptoService(Runnable onReady, Runnable onFailed) {
+        if (xposedService == null) {
+            if (onFailed != null) {
+                onFailed.run();
+            }
+            return;
         }
-        refreshSlotBadges();
-        updateFrameworkStatus(xposedService != null);
-        if (saveButton != null) {
-            saveButton.setEnabled(xposedService != null);
-            saveButton.setAlpha(xposedService != null ? 1f : 0.55f);
+
+        final String token = ensureControlToken();
+        if (token == null) {
+            if (onFailed != null) {
+                onFailed.run();
+            }
+            return;
         }
-        Toast.makeText(this, "加密保存流程结束", Toast.LENGTH_SHORT).show();
+
+        final AtomicBoolean done = new AtomicBoolean(false);
+        ResultReceiver receiver = new ResultReceiver(mainHandler) {
+            @Override
+            protected void onReceiveResult(int resultCode, Bundle resultData) {
+                if (!done.compareAndSet(false, true)) {
+                    return;
+                }
+                IBinder binder = resultData != null
+                        ? resultData.getBinder(EXTRA_BINDER)
+                        : null;
+                if (binder == null) {
+                    cryptoService = null;
+                    if (onFailed != null) {
+                        onFailed.run();
+                    }
+                    return;
+                }
+                cryptoService = IPinCryptoService.Stub.asInterface(binder);
+                if (onReady != null) {
+                    onReady.run();
+                }
+            }
+        };
+
+        Intent intent = new Intent(ACTION_BIND_CRYPTO);
+        intent.setPackage(SYSTEMUI_PACKAGE);
+        intent.putExtra(EXTRA_TOKEN, token);
+        intent.putExtra(EXTRA_RECEIVER, receiver);
+        sendBroadcast(intent);
+
+        mainHandler.postDelayed(() -> {
+            if (done.compareAndSet(false, true)) {
+                cryptoService = null;
+                if (onFailed != null) {
+                    onFailed.run();
+                }
+            }
+        }, ENCRYPT_TIMEOUT_MS);
     }
 
     private void initThemeColors() {
@@ -1180,13 +1150,9 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "模块未激活", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (!pendingEncryptRequests.isEmpty()) {
-            Toast.makeText(this, "正在保存中，请稍候", Toast.LENGTH_SHORT).show();
-            return;
-        }
 
-        List<Integer> slotIndices = new ArrayList<>();
-        List<String> pins = new ArrayList<>();
+        final List<Integer> slotIndices = new ArrayList<>();
+        final List<String> pins = new ArrayList<>();
 
         for (SlotRow row : slotRows) {
             String pin = row.input.getText().toString().trim();
@@ -1210,48 +1176,92 @@ public class MainActivity extends Activity {
             return;
         }
 
-        String token = ensureControlToken();
+        final String token = ensureControlToken();
         if (token == null) {
             Toast.makeText(this, "无法初始化控制令牌", Toast.LENGTH_SHORT).show();
             return;
         }
 
-        pendingEncryptRequests.clear();
-
-        for (int i = 0; i < slotIndices.size(); i++) {
-            int slot = slotIndices.get(i);
-            String pin = pins.get(i);
-            String requestId = UUID.randomUUID().toString();
-            pendingEncryptRequests.put(requestId, slot);
-
-            Intent intent = new Intent(ACTION_ENCRYPT_PIN);
-            intent.setPackage(SYSTEMUI_PACKAGE);
-            intent.putExtra(EXTRA_TOKEN, token);
-            intent.putExtra(EXTRA_REQUEST_ID, requestId);
-            intent.putExtra(EXTRA_SLOT, slot);
-            intent.putExtra(EXTRA_PIN, pin);
-            sendBroadcast(intent);
-        }
-
         saveButton.setEnabled(false);
         saveButton.setAlpha(0.55f);
-        Toast.makeText(this, "正在请求 SystemUI 加密保存...", Toast.LENGTH_SHORT).show();
 
-        if (pendingTimeoutRunnable != null) {
-            mainHandler.removeCallbacks(pendingTimeoutRunnable);
-        }
-        pendingTimeoutRunnable = () -> {
-            if (!pendingEncryptRequests.isEmpty()) {
-                pendingEncryptRequests.clear();
+        Runnable doEncrypt = () -> ioExecutor.execute(() -> {
+            try {
+                IPinCryptoService svc = cryptoService;
+                if (svc == null) {
+                    throw new IllegalStateException("AIDL 服务未绑定");
+                }
+
+                SharedPreferences prefs = service.getRemotePreferences("sim_unlock");
+                SharedPreferences.Editor editor = prefs.edit();
+                int updated = 0;
+
+                for (int i = 0; i < slotIndices.size(); i++) {
+                    int slot = slotIndices.get(i);
+                    String pin = pins.get(i);
+                    String cipher = svc.encryptPin(token, slot, pin);
+                    if (cipher == null || cipher.isEmpty()) {
+                        throw new IllegalStateException("加密返回为空");
+                    }
+                    editor.putString("pin_enc_slot_" + slot, cipher);
+                    if (slot == 0) {
+                        editor.remove("pin_enc");
+                    }
+                    updated++;
+                }
+                editor.commit();
+
+                final int finalUpdated = updated;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    for (SlotRow row : slotRows) {
+                        if (slotIndices.contains(row.slotIndex)) {
+                            row.input.setText("");
+                        }
+                    }
+                    refreshSlotBadges();
+                    updateFrameworkStatus(xposedService != null);
+                    Toast.makeText(
+                            MainActivity.this,
+                            "已加密保存（共更新 " + finalUpdated + " 张卡）",
+                            Toast.LENGTH_SHORT
+                    ).show();
+                });
+            } catch (Throwable t) {
+                cryptoService = null;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) {
+                        return;
+                    }
+                    updateFrameworkStatus(xposedService != null);
+                    Toast.makeText(
+                            MainActivity.this,
+                            "加密保存失败：" + (t.getMessage() != null
+                                    ? t.getMessage()
+                                    : t.getClass().getSimpleName()),
+                            Toast.LENGTH_LONG
+                    ).show();
+                });
+            }
+        });
+
+        if (cryptoService != null) {
+            doEncrypt.run();
+        } else {
+            requestCryptoService(doEncrypt, () -> runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                updateFrameworkStatus(xposedService != null);
                 Toast.makeText(
-                        this,
-                        "加密保存超时，请确认模块已激活并勾选「系统界面」",
+                        MainActivity.this,
+                        "连接 SystemUI 加密服务超时，请确认模块已激活并勾选「系统界面」",
                         Toast.LENGTH_LONG
                 ).show();
-                finishPendingSave();
-            }
-        };
-        mainHandler.postDelayed(pendingTimeoutRunnable, ENCRYPT_TIMEOUT_MS);
+            }));
+        }
     }
 
     private int detectSlotCount() {
