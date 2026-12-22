@@ -49,9 +49,9 @@ import io.github.libxposed.api.XposedModule;
  *
  * 加密/解密统一在 SystemUI 注入进程执行，Keystore 密钥归属 SystemUI UID。
  * MainActivity 通过握手广播获取 AIDL Binder，PIN 明文只通过 Binder 传输。
- * @autor 猫薄荷与风
- * @version 2.0
- * @sine 1.0
+ * 仅支持 v2 Android Keystore 密文，不再兼容旧版 Build.* + PBKDF2 密文。
+ *@ ahuthor 猫薄荷与风
+ @ version 3.0
  */
 public class SimUnlockModule extends XposedModule {
 
@@ -297,12 +297,19 @@ public class SimUnlockModule extends XposedModule {
 
         SharedPreferences prefs = getRemotePreferences("sim_unlock");
         String encryptedPin = prefs.getString("pin_enc_slot_" + slotIndex, null);
-        if ((encryptedPin == null || encryptedPin.isEmpty()) && slotIndex == 0) {
-            encryptedPin = prefs.getString("pin_enc", null);
-        }
+
         if (encryptedPin == null || encryptedPin.isEmpty()) {
             IN_FLIGHT_SLOTS.remove(slotIndex);
             log(Log.INFO, TAG, "SIM slot " + slotIndex + " skipped (no PIN configured)");
+            return;
+        }
+
+        // 只接受 v2 Keystore 密文，彻底移除旧版兼容
+        if (!encryptedPin.startsWith(PinCrypto.V2_PREFIX)) {
+            IN_FLIGHT_SLOTS.remove(slotIndex);
+            log(Log.WARN, TAG,
+                    "SIM slot " + slotIndex
+                            + " has legacy/invalid ciphertext, please re-save PIN in module UI");
             return;
         }
 
@@ -311,28 +318,27 @@ public class SimUnlockModule extends XposedModule {
             try {
                 String pin = decryptPin(cipherText);
                 if (pin == null || pin.isEmpty()) {
-                    if (!PinCrypto.isLegacyCiphertext(cipherText)) {
-                        int retry = DECRYPT_RETRY_COUNT.getOrDefault(slotIndex, 0);
-                        if (retry < MAX_DECRYPT_RETRY) {
-                            DECRYPT_RETRY_COUNT.put(slotIndex, retry + 1);
-                            EXECUTOR.schedule(
-                                    () -> {
-                                        IN_FLIGHT_SLOTS.remove(slotIndex);
-                                        tryUnlockSlot(context, slotIndex, subId);
-                                    },
-                                    DECRYPT_RETRY_DELAY_MS,
-                                    TimeUnit.MILLISECONDS
-                            );
-                            return;
-                        }
-                        log(Log.WARN, TAG,
-                                "SIM slot " + slotIndex + " decrypt failed after retries");
+                    int retry = DECRYPT_RETRY_COUNT.getOrDefault(slotIndex, 0);
+                    if (retry < MAX_DECRYPT_RETRY) {
+                        DECRYPT_RETRY_COUNT.put(slotIndex, retry + 1);
+                        EXECUTOR.schedule(
+                                () -> {
+                                    IN_FLIGHT_SLOTS.remove(slotIndex);
+                                    tryUnlockSlot(context, slotIndex, subId);
+                                },
+                                DECRYPT_RETRY_DELAY_MS,
+                                TimeUnit.MILLISECONDS
+                        );
+                        return;
                     }
+                    log(Log.WARN, TAG,
+                            "SIM slot " + slotIndex + " decrypt failed after retries");
                     return;
                 }
 
                 DECRYPT_RETRY_COUNT.remove(slotIndex);
 
+                // 真正拿到明文 PIN 后才占位，保证向基带最多提交一次
                 if (!ATTEMPTED_SLOTS.add(slotIndex)) {
                     return;
                 }
@@ -356,6 +362,7 @@ public class SimUnlockModule extends XposedModule {
                         .getMethod("getResult")
                         .invoke(pinResult);
 
+                // 仅记录卡槽索引与状态码，严禁在日志中输出 PIN 或密文
                 log(Log.INFO, TAG,
                         "SIM slot " + slotIndex
                                 + " unlock attempted, resultType=" + resultType);

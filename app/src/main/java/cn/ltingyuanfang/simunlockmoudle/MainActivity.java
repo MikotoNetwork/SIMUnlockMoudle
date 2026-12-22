@@ -75,13 +75,12 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import cn.ltingyuanfang.simunlockmoudle.core.IPinCryptoService;
+import cn.ltingyuanfang.simunlockmoudle.core.PinCrypto;
 import io.github.libxposed.service.XposedService;
 import io.github.libxposed.service.XposedServiceHelper;
 
 /**
  * 模块配置主界面
- * @author 猫薄荷与风
- *@ version 2.0
  */
 public class MainActivity extends Activity {
 
@@ -172,6 +171,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed()) {
                         updateFrameworkStatus(true);
+                        cleanupLegacyKeys();
                         refreshSlotBadges();
                         ensureControlToken();
                         cryptoService = null;
@@ -228,6 +228,19 @@ public class MainActivity extends Activity {
             return token;
         } catch (Throwable t) {
             return null;
+        }
+    }
+
+    private void cleanupLegacyKeys() {
+        if (xposedService == null) {
+            return;
+        }
+        try {
+            SharedPreferences prefs = xposedService.getRemotePreferences("sim_unlock");
+            if (prefs.contains("pin_enc")) {
+                prefs.edit().remove("pin_enc").apply();
+            }
+        } catch (Throwable ignored) {
         }
     }
 
@@ -1097,12 +1110,27 @@ public class MainActivity extends Activity {
         try {
             SharedPreferences prefs = xposedService.getRemotePreferences("sim_unlock");
             for (SlotRow row : slotRows) {
-                boolean configured = prefs.contains("pin_enc_slot_" + row.slotIndex)
-                        || (row.slotIndex == 0 && prefs.contains("pin_enc"));
-                row.configured = configured;
-                styleBadge(row.badge, configured);
-                row.clearBtn.setVisibility(configured ? View.VISIBLE : View.GONE);
-                row.input.setHint(configured ? "已加密保护（输入新 PIN 可覆盖）" : "输入 4-8 位 PIN 码（留空跳过）");
+                String cipher = prefs.getString("pin_enc_slot_" + row.slotIndex, null);
+                boolean valid = cipher != null && cipher.startsWith(PinCrypto.V2_PREFIX);
+                boolean legacy = cipher != null && !cipher.isEmpty() && !valid;
+
+                row.configured = valid;
+
+                if (legacy) {
+                    row.badge.setText("旧版需重存");
+                    row.badge.setTextColor(colorWarning);
+                    row.badge.setBackground(createRoundedDrawable(
+                            withAlpha(colorWarning, isDark ? 0x26 : 0x1A),
+                            Color.TRANSPARENT, 0, dp(6)));
+                    row.clearBtn.setVisibility(View.VISIBLE);
+                    row.input.setHint("旧版密文已失效，请输入 PIN 重新保存");
+                } else {
+                    styleBadge(row.badge, valid);
+                    row.clearBtn.setVisibility(valid ? View.VISIBLE : View.GONE);
+                    row.input.setHint(valid
+                            ? "已加密保护（输入新 PIN 可覆盖）"
+                            : "输入 4-8 位 PIN 码（留空跳过）");
+                }
             }
         } catch (Throwable ignored) {
         }
@@ -1126,11 +1154,7 @@ public class MainActivity extends Activity {
         }
         try {
             SharedPreferences prefs = xposedService.getRemotePreferences("sim_unlock");
-            SharedPreferences.Editor editor = prefs.edit().remove("pin_enc_slot_" + slotIndex);
-            if (slotIndex == 0) {
-                editor.remove("pin_enc");
-            }
-            editor.apply();
+            prefs.edit().remove("pin_enc_slot_" + slotIndex).apply();
             for (SlotRow row : slotRows) {
                 if (row.slotIndex == slotIndex) {
                     row.input.setText("");
@@ -1200,13 +1224,10 @@ public class MainActivity extends Activity {
                     int slot = slotIndices.get(i);
                     String pin = pins.get(i);
                     String cipher = svc.encryptPin(token, slot, pin);
-                    if (cipher == null || cipher.isEmpty()) {
-                        throw new IllegalStateException("加密返回为空");
+                    if (cipher == null || !cipher.startsWith(PinCrypto.V2_PREFIX)) {
+                        throw new IllegalStateException("加密返回格式无效");
                     }
                     editor.putString("pin_enc_slot_" + slot, cipher);
-                    if (slot == 0) {
-                        editor.remove("pin_enc");
-                    }
                     updated++;
                 }
                 editor.commit();
