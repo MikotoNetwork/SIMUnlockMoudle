@@ -202,8 +202,8 @@ android {
         applicationId = "cn.ltingyuanfang.simunlockmoudle"
         minSdk = 33
         targetSdk = 37
-        versionCode = 23
-        versionName = "3.2"
+        versionCode = 24
+        versionName = "3.3"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -283,6 +283,7 @@ android {
 
     sourceSets {
         getByName("main") {
+            // 把生成目录注入资源合并，@font/noto_sans_sc 照常可用
             res.srcDir(generatedFontResDir.get().asFile)
         }
     }
@@ -295,8 +296,8 @@ android {
 
             force("androidx.collection:collection:1.4.2")
             force("androidx.annotation:annotation:1.8.1")
-            force("androidx.core:core-ktx:1.8.0")
-            force("androidx.lifecycle:lifecycle-runtime-ktx:2.3.1")
+            force("androidx.core:core-ktx:1.12.0")
+            force("androidx.lifecycle:lifecycle-runtime-ktx:2.6.2")
             force("androidx.collection:collection-ktx:1.4.2")
         }
     }

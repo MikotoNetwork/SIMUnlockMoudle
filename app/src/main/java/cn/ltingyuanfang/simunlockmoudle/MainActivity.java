@@ -15,8 +15,6 @@
  */
 package cn.ltingyuanfang.simunlockmoudle;
 
-import android.app.ActionBar;
-import android.app.Activity;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
@@ -28,12 +26,10 @@ import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.ImageDecoder;
-import android.graphics.Insets;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -43,27 +39,41 @@ import android.os.Looper;
 import android.os.ResultReceiver;
 import android.provider.MediaStore;
 import android.telephony.TelephonyManager;
+import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
-import android.widget.Button;
-import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.SeekBar;
-import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.core.widget.NestedScrollView;
+
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.chip.Chip;
+import com.google.android.material.color.DynamicColors;
+import com.google.android.material.divider.MaterialDivider;
+import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.slider.Slider;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -80,9 +90,15 @@ import io.github.libxposed.service.XposedService;
 import io.github.libxposed.service.XposedServiceHelper;
 
 /**
- * 模块配置主界面
+ * 模块配置主界面（Material Design 3 / Material You + 内置 Noto Sans SC）
+ * @author 猫薄荷与风
+ *
+ * @version 2.0
+ * @see androidx.appcompat.app.AppCompatActivity
+ * @since 2.0
+ *
  */
-public class MainActivity extends Activity {
+public class MainActivity extends AppCompatActivity {
 
     private static final String LAUNCHER_ALIAS_CLASS =
             "cn.ltingyuanfang.simunlockmoudle.MainActivityAlias";
@@ -107,27 +123,32 @@ public class MainActivity extends Activity {
     private static final String SYSTEMUI_PACKAGE = "com.android.systemui";
     private static final long ENCRYPT_TIMEOUT_MS = 5000L;
 
+    private static final int BADGE_UNCONFIGURED = 0;
+    private static final int BADGE_CONFIGURED = 1;
+    private static final int BADGE_LEGACY = 2;
+
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
     private final List<SlotRow> slotRows = new ArrayList<>();
-    private final List<LinearLayout> cardLayouts = new ArrayList<>();
+    private final List<MaterialCardView> cardLayouts = new ArrayList<>();
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private String controlToken;
     private IPinCryptoService cryptoService;
 
     private XposedService xposedService;
+    private Typeface appFont;
 
     private LinearLayout headerBox;
     private View statusDot;
     private TextView statusTitle;
     private TextView statusSubtitle;
-    private Button saveButton;
+    private MaterialButton saveButton;
     private TextView footerView;
 
     private ImageView bgImageView;
     private View bgScrimView;
     private TextView bgDescView;
-    private TextView bgResetBtn;
+    private MaterialButton bgResetBtn;
     private LinearLayout bgScrimControlBox;
     private TextView bgScrimValueTv;
     private TextView bgBlurValueTv;
@@ -142,6 +163,7 @@ public class MainActivity extends Activity {
     private int colorTextPrimary;
     private int colorTextSecondary;
     private int colorAccent;
+    private int colorOnPrimary;
     private int colorSuccess;
     private int colorSuccessBg;
     private int colorWarning;
@@ -149,15 +171,19 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Android 12+ Material You 动态取色
+        DynamicColors.applyToActivityIfAvailable(this);
         super.onCreate(savedInstanceState);
+
         initThemeColors();
+        appFont = getResources().getFont(R.font.noto_sans_sc);
+
         SharedPreferences uiPrefs = getSharedPreferences(UI_PREFS_NAME, MODE_PRIVATE);
         bgScrimPercent = uiPrefs.getInt(KEY_BG_SCRIM_PERCENT, DEFAULT_BG_SCRIM_PERCENT);
         bgBlurRadius = uiPrefs.getInt(KEY_BG_BLUR_RADIUS, DEFAULT_BG_BLUR_RADIUS);
 
-        ActionBar actionBar = getActionBar();
-        if (actionBar != null) {
-            actionBar.hide();
+        if (getSupportActionBar() != null) {
+            getSupportActionBar().hide();
         }
 
         setContentView(buildContentView());
@@ -210,6 +236,88 @@ public class MainActivity extends Activity {
             if (uri != null) {
                 saveAndApplyBackground(uri);
             }
+        }
+    }
+
+    private int resolveThemeColor(int attrRes, int fallback) {
+        TypedValue tv = new TypedValue();
+        if (getTheme().resolveAttribute(attrRes, tv, true)) {
+            if (tv.type >= TypedValue.TYPE_FIRST_COLOR_INT
+                    && tv.type <= TypedValue.TYPE_LAST_COLOR_INT) {
+                return tv.data;
+            }
+            if (tv.resourceId != 0) {
+                return ContextCompat.getColor(this, tv.resourceId);
+            }
+        }
+        return fallback;
+    }
+
+    private void initThemeColors() {
+        int nightMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        isDark = (nightMode == Configuration.UI_MODE_NIGHT_YES);
+
+        colorBg = resolveThemeColor(
+                com.google.android.material.R.attr.colorSurface,
+                isDark ? 0xFF131318 : 0xFFFEF7FF
+        );
+        colorCard = resolveThemeColor(
+                com.google.android.material.R.attr.colorSurfaceContainer,
+                isDark ? 0xFF1D1B20 : 0xFFF7F2FA
+        );
+        colorInputBg = resolveThemeColor(
+                com.google.android.material.R.attr.colorSurfaceContainerHighest,
+                isDark ? 0xFF2B2930 : 0xFFECE6F0
+        );
+        colorBorder = resolveThemeColor(
+                com.google.android.material.R.attr.colorOutlineVariant,
+                isDark ? 0xFF49454F : 0xFFCAC4D0
+        );
+        colorTextPrimary = resolveThemeColor(
+                com.google.android.material.R.attr.colorOnSurface,
+                isDark ? 0xFFE6E0E9 : 0xFF1D1B20
+        );
+        colorTextSecondary = resolveThemeColor(
+                com.google.android.material.R.attr.colorOnSurfaceVariant,
+                isDark ? 0xFFCAC4D0 : 0xFF49454F
+        );
+        colorAccent = resolveThemeColor(
+                com.google.android.material.R.attr.colorPrimary,
+                isDark ? 0xFFD0BCFF : 0xFF6750A4
+        );
+        colorOnPrimary = resolveThemeColor(
+                com.google.android.material.R.attr.colorOnPrimary,
+                isDark ? 0xFF381E72 : 0xFFFFFFFF
+        );
+        colorDanger = resolveThemeColor(
+                com.google.android.material.R.attr.colorError,
+                isDark ? 0xFFF2B8B5 : 0xFFB3261E
+        );
+
+        colorSuccess = isDark ? 0xFF6DD58C : 0xFF146C2E;
+        colorSuccessBg = withAlpha(colorSuccess, isDark ? 0x26 : 0x1A);
+        colorWarning = isDark ? 0xFFF8C974 : 0xFF8F5000;
+    }
+
+    private void setupSystemBars() {
+        try {
+            Window window = getWindow();
+            if (window == null) {
+                return;
+            }
+            WindowCompat.setDecorFitsSystemWindows(window, false);
+            window.setStatusBarColor(Color.TRANSPARENT);
+            window.setNavigationBarColor(Color.TRANSPARENT);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.setNavigationBarContrastEnforced(false);
+            }
+            WindowInsetsControllerCompat controller =
+                    WindowCompat.getInsetsController(window, window.getDecorView());
+            if (controller != null) {
+                controller.setAppearanceLightStatusBars(!isDark);
+                controller.setAppearanceLightNavigationBars(!isDark);
+            }
+        } catch (Throwable ignored) {
         }
     }
 
@@ -300,45 +408,6 @@ public class MainActivity extends Activity {
         }, ENCRYPT_TIMEOUT_MS);
     }
 
-    private void initThemeColors() {
-        int nightMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
-        isDark = (nightMode == Configuration.UI_MODE_NIGHT_YES);
-        colorBg = isDark ? 0xFF0F1115 : 0xFFF4F6FA;
-        colorCard = isDark ? 0xFF1A1D24 : 0xFFFFFFFF;
-        colorBorder = isDark ? 0xFF2B303B : 0xFFE3E8F0;
-        colorInputBg = isDark ? 0xFF12151B : 0xFFF7F9FC;
-        colorTextPrimary = isDark ? 0xFFF1F5F9 : 0xFF0F172A;
-        colorTextSecondary = isDark ? 0xFF94A3B8 : 0xFF64748B;
-        colorAccent = isDark ? 0xFF38BDF8 : 0xFF1A73E8;
-        colorSuccess = isDark ? 0xFF34D399 : 0xFF10B981;
-        colorSuccessBg = isDark ? 0x2610B981 : 0x1A10B981;
-        colorWarning = isDark ? 0xFFFBBF24 : 0xFFD97706;
-        colorDanger = isDark ? 0xFFF87171 : 0xFFDC2626;
-    }
-
-    @SuppressWarnings("deprecation")
-    private void setupSystemBars() {
-        try {
-            Window window = getWindow();
-            if (window == null) {
-                return;
-            }
-            window.setDecorFitsSystemWindows(false);
-            window.setStatusBarColor(Color.TRANSPARENT);
-            window.setNavigationBarColor(Color.TRANSPARENT);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                window.setNavigationBarContrastEnforced(false);
-            }
-            WindowInsetsController controller = window.getInsetsController();
-            if (controller != null) {
-                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                controller.setSystemBarsAppearance(isDark ? 0 : mask, mask);
-            }
-        } catch (Throwable ignored) {
-        }
-    }
-
     private View buildContentView() {
         FrameLayout container = new FrameLayout(this);
         container.setBackgroundColor(colorBg);
@@ -354,19 +423,19 @@ public class MainActivity extends Activity {
         container.addView(bgScrimView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        ScrollView scrollView = new ScrollView(this);
+        NestedScrollView scrollView = new NestedScrollView(this);
         scrollView.setBackgroundColor(Color.TRANSPARENT);
         scrollView.setFillViewport(true);
         scrollView.setClipToPadding(false);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        final int basePadH = dp(20);
+        final int basePadH = dp(16);
         final int basePadTop = dp(20);
         final int basePadBottom = dp(28);
         root.setPadding(basePadH, basePadTop, basePadH, basePadBottom);
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            Insets sysBars = insets.getInsets(WindowInsets.Type.systemBars());
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
+            Insets sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
             v.setPadding(
                     basePadH + sysBars.left,
                     basePadTop + sysBars.top,
@@ -385,14 +454,15 @@ public class MainActivity extends Activity {
 
         TextView title = new TextView(this);
         title.setText("SIM 自动解锁");
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
-        title.setTypeface(title.getTypeface(), Typeface.BOLD);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
+        title.setTypeface(appFont, Typeface.BOLD);
         title.setTextColor(colorTextPrimary);
         headerBox.addView(title);
 
         TextView subtitle = new TextView(this);
         subtitle.setText("LSPosed API 102 · Android Keystore / TEE 加密");
-        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        subtitle.setTypeface(appFont);
         subtitle.setTextColor(colorTextSecondary);
         subtitle.setPadding(0, dp(6), 0, 0);
         headerBox.addView(subtitle);
@@ -405,13 +475,18 @@ public class MainActivity extends Activity {
             root.addView(buildSlotCard(slot));
         }
 
-        saveButton = new Button(this);
+        saveButton = new MaterialButton(this);
         saveButton.setText("加密保存配置");
         saveButton.setAllCaps(false);
         saveButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        saveButton.setTypeface(saveButton.getTypeface(), Typeface.BOLD);
-        saveButton.setTextColor(Color.WHITE);
-        saveButton.setBackground(createRippleDrawable(colorAccent, dp(14)));
+        saveButton.setTypeface(appFont, Typeface.BOLD);
+        saveButton.setTextColor(colorOnPrimary);
+        saveButton.setBackgroundTintList(ColorStateList.valueOf(colorAccent));
+        saveButton.setCornerRadius(dp(16));
+        saveButton.setGravity(Gravity.CENTER);
+        saveButton.setInsetTop(0);
+        saveButton.setInsetBottom(0);
+        saveButton.setPadding(dp(16), 0, dp(16), 0);
         saveButton.setStateListAnimator(null);
         LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
@@ -428,6 +503,7 @@ public class MainActivity extends Activity {
         footerView = new TextView(this);
         footerView.setText("安全提示：PIN 码由 Android Keystore（TEE/StrongBox）保护并以 AES-256-GCM 加密存储，永不输出至日志；每次开机每个卡槽严格仅尝试解锁一次，以防误填触发 PUK 锁。");
         footerView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        footerView.setTypeface(appFont);
         footerView.setLineSpacing(dp(4), 1f);
         footerView.setTextColor(colorTextSecondary);
         root.addView(footerView);
@@ -441,149 +517,204 @@ public class MainActivity extends Activity {
         return container;
     }
 
+    private MaterialCardView createCardLayout() {
+        MaterialCardView card = new MaterialCardView(this);
+        card.setCardBackgroundColor(colorCard);
+        card.setStrokeColor(colorBorder);
+        card.setStrokeWidth(dp(1));
+        card.setRadius(dp(16));
+        card.setCardElevation(0f);
+        card.setContentPadding(dp(16), dp(16), dp(16), dp(16));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(12);
+        card.setLayoutParams(lp);
+        cardLayouts.add(card);
+        return card;
+    }
+
+    private Chip createCompactChip(String text) {
+        Chip chip = new Chip(this);
+        chip.setEnsureMinTouchTargetSize(false);
+        chip.setCheckable(false);
+        chip.setClickable(false);
+        chip.setFocusable(false);
+        chip.setText(text);
+        chip.setTypeface(appFont);
+        chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        chip.setChipMinHeight(dp(24));
+        chip.setTextStartPadding(dp(8));
+        chip.setTextEndPadding(dp(8));
+        chip.setChipStartPadding(0);
+        chip.setChipEndPadding(0);
+        chip.setChipIconVisible(false);
+        chip.setCloseIconVisible(false);
+        chip.setChipStrokeWidth(dp(1));
+        return chip;
+    }
+
     private View buildStatusCard() {
-        LinearLayout card = createCardLayout();
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
+        MaterialCardView card = createCardLayout();
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
 
         statusDot = new View(this);
         LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(10), dp(10));
         dotLp.rightMargin = dp(12);
+        dotLp.gravity = Gravity.CENTER_VERTICAL;
         statusDot.setLayoutParams(dotLp);
-        card.addView(statusDot);
+        row.addView(statusDot);
 
         LinearLayout textBox = new LinearLayout(this);
         textBox.setOrientation(LinearLayout.VERTICAL);
 
         statusTitle = new TextView(this);
-        statusTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        statusTitle.setTypeface(statusTitle.getTypeface(), Typeface.BOLD);
+        statusTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        statusTitle.setTypeface(appFont, Typeface.BOLD);
         statusTitle.setTextColor(colorTextPrimary);
         textBox.addView(statusTitle);
 
         statusSubtitle = new TextView(this);
         statusSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        statusSubtitle.setTypeface(appFont);
         statusSubtitle.setTextColor(colorTextSecondary);
         statusSubtitle.setPadding(0, dp(4), 0, 0);
         textBox.addView(statusSubtitle);
 
-        card.addView(textBox);
+        row.addView(textBox);
+        card.addView(row, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
         return card;
     }
 
     private View buildSlotCard(int slotIndex) {
-        LinearLayout card = createCardLayout();
-        card.setOrientation(LinearLayout.VERTICAL);
+        MaterialCardView card = createCardLayout();
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setMinimumHeight(dp(32));
 
         TextView label = new TextView(this);
         label.setText("SIM " + (slotIndex + 1));
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        label.setTypeface(label.getTypeface(), Typeface.BOLD);
+        label.setTypeface(appFont, Typeface.BOLD);
         label.setTextColor(colorTextPrimary);
-        header.addView(label);
+        LinearLayout.LayoutParams labelLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        labelLp.gravity = Gravity.CENTER_VERTICAL;
+        header.addView(label, labelLp);
 
-        TextView badge = new TextView(this);
-        badge.setText("未配置");
-        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        badge.setPadding(dp(8), dp(4), dp(8), dp(4));
+        Chip badge = createCompactChip("未配置");
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         badgeLp.leftMargin = dp(8);
-        badge.setLayoutParams(badgeLp);
-        header.addView(badge);
+        badgeLp.gravity = Gravity.CENTER_VERTICAL;
+        header.addView(badge, badgeLp);
 
         View spacer = new View(this);
         header.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
-        TextView clearBtn = new TextView(this);
+        MaterialButton clearBtn = new MaterialButton(
+                this, null, com.google.android.material.R.attr.borderlessButtonStyle);
         clearBtn.setText("清除");
+        clearBtn.setAllCaps(false);
         clearBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        clearBtn.setTypeface(appFont);
         clearBtn.setTextColor(colorDanger);
-        clearBtn.setPadding(dp(8), dp(4), dp(4), dp(4));
+        clearBtn.setInsetTop(0);
+        clearBtn.setInsetBottom(0);
+        clearBtn.setMinWidth(0);
+        clearBtn.setMinHeight(dp(32));
+        clearBtn.setPadding(dp(8), 0, dp(8), 0);
+        clearBtn.setGravity(Gravity.CENTER);
         clearBtn.setVisibility(View.GONE);
         clearBtn.setOnClickListener(v -> clearSlotPin(slotIndex));
-        header.addView(clearBtn);
+        LinearLayout.LayoutParams clearLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(32));
+        clearLp.gravity = Gravity.CENTER_VERTICAL;
+        header.addView(clearBtn, clearLp);
 
-        card.addView(header);
+        content.addView(header);
 
-        LinearLayout inputBox = new LinearLayout(this);
-        inputBox.setOrientation(LinearLayout.HORIZONTAL);
-        inputBox.setGravity(Gravity.CENTER_VERTICAL);
-        inputBox.setBackground(createRoundedDrawable(colorInputBg, colorBorder, dp(1), dp(12)));
-        inputBox.setPadding(dp(14), dp(4), dp(10), dp(4));
+        TextInputLayout inputLayout = new TextInputLayout(this);
+        inputLayout.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
+        inputLayout.setBoxCornerRadii(dp(12), dp(12), dp(12), dp(12));
+        inputLayout.setHint("输入 4-8 位 PIN 码（留空跳过）");
+        inputLayout.setEndIconMode(TextInputLayout.END_ICON_PASSWORD);
+        inputLayout.setBoxBackgroundColor(colorInputBg);
+        inputLayout.setTypeface(appFont);
         LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(48));
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         boxLp.topMargin = dp(12);
-        inputBox.setLayoutParams(boxLp);
+        inputLayout.setLayoutParams(boxLp);
 
-        final Typeface appFont = getResources().getFont(R.font.noto_sans_sc);
-
-        EditText input = new EditText(this);
-        input.setHint("输入 4-8 位 PIN 码（留空跳过）");
-        input.setHintTextColor(colorTextSecondary);
+        TextInputEditText input = new TextInputEditText(inputLayout.getContext());
+        input.setTypeface(appFont);
         input.setTextColor(colorTextPrimary);
-        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        input.setBackground(null);
-        input.setPadding(0, 0, 0, 0);
-        input.setGravity(Gravity.CENTER_VERTICAL);
+        input.setHintTextColor(colorTextSecondary);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         input.setSingleLine(true);
         input.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
-        input.setTypeface(appFont);
-        inputBox.addView(input, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+        input.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
 
-        TextView toggleVis = new TextView(this);
-        toggleVis.setText("显示");
-        toggleVis.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        toggleVis.setTextColor(colorAccent);
-        toggleVis.setPadding(dp(8), dp(6), dp(6), dp(6));
-        final boolean[] visible = {false};
-        toggleVis.setOnClickListener(v -> {
-            visible[0] = !visible[0];
-            input.setInputType(visible[0]
-                    ? InputType.TYPE_CLASS_NUMBER
-                    : (InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD));
-            input.setTypeface(appFont);
-            input.setSelection(input.getText().length());
-            toggleVis.setText(visible[0] ? "隐藏" : "显示");
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                inputLayout.setError(null);
+            }
         });
-        inputBox.addView(toggleVis);
+        inputLayout.addView(input, new TextInputLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        card.addView(inputBox);
-        slotRows.add(new SlotRow(slotIndex, inputBox, input, badge, clearBtn));
-        styleBadge(badge, false);
+        content.addView(inputLayout);
+        slotRows.add(new SlotRow(slotIndex, inputLayout, input, badge, clearBtn));
+        styleBadge(badge, BADGE_UNCONFIGURED);
+
+        card.addView(content, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
         return card;
     }
 
     private View buildLauncherIconCard() {
-        LinearLayout card = createCardLayout();
-        card.setOrientation(LinearLayout.HORIZONTAL);
-        card.setGravity(Gravity.CENTER_VERTICAL);
+        MaterialCardView card = createCardLayout();
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
 
         LinearLayout textBox = new LinearLayout(this);
         textBox.setOrientation(LinearLayout.VERTICAL);
 
         TextView title = new TextView(this);
         title.setText("隐藏桌面图标");
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        title.setTypeface(title.getTypeface(), Typeface.BOLD);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        title.setTypeface(appFont, Typeface.BOLD);
         title.setTextColor(colorTextPrimary);
         textBox.addView(title);
 
         TextView desc = new TextView(this);
         desc.setText("隐藏后仍可在 LSPosed 管理器中点击模块打开本页");
         desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        desc.setTypeface(appFont);
         desc.setLineSpacing(dp(3), 1f);
         desc.setTextColor(colorTextSecondary);
         desc.setPadding(0, dp(4), dp(12), 0);
         textBox.addView(desc);
 
-        card.addView(textBox, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(textBox, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        Switch hideSwitch = new Switch(this);
+        MaterialSwitch hideSwitch = new MaterialSwitch(this);
+        hideSwitch.setTypeface(appFont);
         hideSwitch.setChecked(isLauncherIconHidden());
         hideSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (!setLauncherIconHidden(isChecked)) {
@@ -593,14 +724,17 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, isChecked ? "已隐藏桌面图标" : "已恢复桌面图标", Toast.LENGTH_SHORT).show();
             }
         });
-        card.addView(hideSwitch);
+        row.addView(hideSwitch);
 
+        card.addView(row, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
         return card;
     }
 
     private View buildBackgroundCard() {
-        LinearLayout card = createCardLayout();
-        card.setOrientation(LinearLayout.VERTICAL);
+        MaterialCardView card = createCardLayout();
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
 
         LinearLayout topRow = new LinearLayout(this);
         topRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -611,45 +745,55 @@ public class MainActivity extends Activity {
 
         TextView title = new TextView(this);
         title.setText("页面背景图片");
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        title.setTypeface(title.getTypeface(), Typeface.BOLD);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        title.setTypeface(appFont, Typeface.BOLD);
         title.setTextColor(colorTextPrimary);
         textBox.addView(title);
 
         bgDescView = new TextView(this);
         bgDescView.setText("从相册选择图片作为自定义背景");
         bgDescView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        bgDescView.setTypeface(appFont);
         bgDescView.setTextColor(colorTextSecondary);
         bgDescView.setPadding(0, dp(4), dp(8), 0);
         textBox.addView(bgDescView);
 
         topRow.addView(textBox, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        bgResetBtn = new TextView(this);
+        bgResetBtn = new MaterialButton(
+                this, null, com.google.android.material.R.attr.borderlessButtonStyle);
         bgResetBtn.setText("恢复默认");
+        bgResetBtn.setAllCaps(false);
         bgResetBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        bgResetBtn.setTypeface(appFont);
         bgResetBtn.setTextColor(colorDanger);
-        bgResetBtn.setPadding(dp(8), dp(6), dp(8), dp(6));
-        bgResetBtn.setBackground(createItemRippleDrawable(dp(8)));
+        bgResetBtn.setInsetTop(0);
+        bgResetBtn.setInsetBottom(0);
+        bgResetBtn.setMinWidth(0);
+        bgResetBtn.setMinHeight(dp(36));
+        bgResetBtn.setPadding(dp(8), 0, dp(8), 0);
+        bgResetBtn.setGravity(Gravity.CENTER);
         bgResetBtn.setVisibility(View.GONE);
         bgResetBtn.setOnClickListener(v -> clearCustomBackground());
         topRow.addView(bgResetBtn);
 
-        TextView pickBtn = new TextView(this);
+        MaterialButton pickBtn = new MaterialButton(
+                this, null, com.google.android.material.R.attr.borderlessButtonStyle);
         pickBtn.setText("选择图片");
+        pickBtn.setAllCaps(false);
         pickBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        pickBtn.setTypeface(pickBtn.getTypeface(), Typeface.BOLD);
+        pickBtn.setTypeface(appFont, Typeface.BOLD);
         pickBtn.setTextColor(colorAccent);
-        pickBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
-        pickBtn.setBackground(createItemRippleDrawable(dp(8)));
+        pickBtn.setInsetTop(0);
+        pickBtn.setInsetBottom(0);
+        pickBtn.setMinWidth(0);
+        pickBtn.setMinHeight(dp(36));
+        pickBtn.setPadding(dp(8), 0, dp(8), 0);
+        pickBtn.setGravity(Gravity.CENTER);
         pickBtn.setOnClickListener(v -> launchImagePicker());
-        LinearLayout.LayoutParams pickLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        pickLp.leftMargin = dp(4);
-        pickBtn.setLayoutParams(pickLp);
         topRow.addView(pickBtn);
 
-        card.addView(topRow);
+        content.addView(topRow);
 
         bgScrimControlBox = new LinearLayout(this);
         bgScrimControlBox.setOrientation(LinearLayout.VERTICAL);
@@ -659,10 +803,12 @@ public class MainActivity extends Activity {
         scrimBoxLp.topMargin = dp(12);
         bgScrimControlBox.setLayoutParams(scrimBoxLp);
 
-        View divider = new View(this);
-        divider.setBackgroundColor(colorBorder);
+        MaterialDivider divider = new MaterialDivider(this);
+        divider.setDividerColor(colorBorder);
+        divider.setDividerInsetStart(0);
+        divider.setDividerInsetEnd(0);
         LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         divLp.bottomMargin = dp(10);
         divider.setLayoutParams(divLp);
         bgScrimControlBox.addView(divider);
@@ -673,48 +819,44 @@ public class MainActivity extends Activity {
 
         TextView blurLabel = new TextView(this);
         blurLabel.setText("背景模糊度");
-        blurLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        blurLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        blurLabel.setTypeface(appFont);
         blurLabel.setTextColor(colorTextSecondary);
         blurLabelRow.addView(blurLabel, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         bgBlurValueTv = new TextView(this);
         bgBlurValueTv.setText(bgBlurRadius == 0 ? "关闭" : (bgBlurRadius + " dp"));
-        bgBlurValueTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        bgBlurValueTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        bgBlurValueTv.setTypeface(appFont);
         bgBlurValueTv.setTextColor(colorTextPrimary);
         blurLabelRow.addView(bgBlurValueTv);
         bgScrimControlBox.addView(blurLabelRow);
 
-        SeekBar blurSeekBar = new SeekBar(this);
-        blurSeekBar.setMax(25);
-        blurSeekBar.setProgress(bgBlurRadius);
-        blurSeekBar.setProgressTintList(ColorStateList.valueOf(colorAccent));
-        blurSeekBar.setThumbTintList(ColorStateList.valueOf(colorAccent));
-        LinearLayout.LayoutParams blurSbLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        blurSbLp.topMargin = dp(6);
-        blurSbLp.bottomMargin = dp(10);
-        blurSeekBar.setLayoutParams(blurSbLp);
-        blurSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+        Slider blurSlider = new Slider(this);
+        blurSlider.setValueFrom(0f);
+        blurSlider.setValueTo(25f);
+        blurSlider.setStepSize(1f);
+        blurSlider.setValue(bgBlurRadius);
+        blurSlider.setTickVisible(false);
+        blurSlider.addOnChangeListener((slider, value, fromUser) -> {
+            bgBlurRadius = Math.round(value);
+            bgBlurValueTv.setText(bgBlurRadius == 0 ? "关闭" : (bgBlurRadius + " dp"));
+            applyBackgroundBlur();
+        });
+        blurSlider.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
             @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                bgBlurRadius = progress;
-                bgBlurValueTv.setText(progress == 0 ? "关闭" : (progress + " dp"));
-                applyBackgroundBlur();
+            public void onStartTrackingTouch(@NonNull Slider slider) {
             }
 
             @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {
-            }
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
+            public void onStopTrackingTouch(@NonNull Slider slider) {
                 getSharedPreferences(UI_PREFS_NAME, MODE_PRIVATE)
                         .edit()
                         .putInt(KEY_BG_BLUR_RADIUS, bgBlurRadius)
                         .apply();
             }
         });
-        bgScrimControlBox.addView(blurSeekBar);
+        bgScrimControlBox.addView(blurSlider);
 
         LinearLayout scrimLabelRow = new LinearLayout(this);
         scrimLabelRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -722,49 +864,48 @@ public class MainActivity extends Activity {
 
         TextView scrimLabel = new TextView(this);
         scrimLabel.setText("背景遮罩浓度");
-        scrimLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        scrimLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        scrimLabel.setTypeface(appFont);
         scrimLabel.setTextColor(colorTextSecondary);
         scrimLabelRow.addView(scrimLabel, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         bgScrimValueTv = new TextView(this);
         bgScrimValueTv.setText(bgScrimPercent + "%");
-        bgScrimValueTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        bgScrimValueTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        bgScrimValueTv.setTypeface(appFont);
         bgScrimValueTv.setTextColor(colorTextPrimary);
         scrimLabelRow.addView(bgScrimValueTv);
         bgScrimControlBox.addView(scrimLabelRow);
 
-        SeekBar scrimSeekBar = new SeekBar(this);
-        scrimSeekBar.setMax(85);
-        scrimSeekBar.setProgress(bgScrimPercent);
-        scrimSeekBar.setProgressTintList(ColorStateList.valueOf(colorAccent));
-        scrimSeekBar.setThumbTintList(ColorStateList.valueOf(colorAccent));
-        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        sbLp.topMargin = dp(6);
-        scrimSeekBar.setLayoutParams(sbLp);
-        scrimSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+        Slider scrimSlider = new Slider(this);
+        scrimSlider.setValueFrom(0f);
+        scrimSlider.setValueTo(85f);
+        scrimSlider.setStepSize(1f);
+        scrimSlider.setValue(bgScrimPercent);
+        scrimSlider.setTickVisible(false);
+        scrimSlider.addOnChangeListener((slider, value, fromUser) -> {
+            bgScrimPercent = Math.round(value);
+            bgScrimValueTv.setText(bgScrimPercent + "%");
+            applyScrimAlpha();
+        });
+        scrimSlider.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
             @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                bgScrimPercent = progress;
-                bgScrimValueTv.setText(progress + "%");
-                applyScrimAlpha();
+            public void onStartTrackingTouch(@NonNull Slider slider) {
             }
 
             @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {
-            }
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
+            public void onStopTrackingTouch(@NonNull Slider slider) {
                 getSharedPreferences(UI_PREFS_NAME, MODE_PRIVATE)
                         .edit()
                         .putInt(KEY_BG_SCRIM_PERCENT, bgScrimPercent)
                         .apply();
             }
         });
-        bgScrimControlBox.addView(scrimSeekBar);
+        bgScrimControlBox.addView(scrimSlider);
 
-        card.addView(bgScrimControlBox);
+        content.addView(bgScrimControlBox);
+        card.addView(content, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
         return card;
     }
 
@@ -901,27 +1042,28 @@ public class MainActivity extends Activity {
 
     private void applyScrimAlpha() {
         int alpha = Math.round(bgScrimPercent * 2.55f);
-        int baseColor = isDark ? 0x000000 : 0xFFFFFF;
-        bgScrimView.setBackgroundColor(withAlpha(baseColor, alpha));
+        bgScrimView.setBackgroundColor(withAlpha(colorBg, alpha));
     }
 
     private void applyCardBackgrounds(boolean hasCustomBg) {
         int cardFill = hasCustomBg
-                ? withAlpha(colorCard, isDark ? 0xD6 : 0xDE)
+                ? withAlpha(colorCard, isDark ? 0xD9 : 0xE0)
                 : colorCard;
         int borderStroke = hasCustomBg
-                ? withAlpha(colorBorder, isDark ? 0xB3 : 0xB3)
+                ? withAlpha(colorBorder, isDark ? 0xB3 : 0x99)
                 : colorBorder;
 
-        for (LinearLayout card : cardLayouts) {
-            card.setBackground(createRoundedDrawable(cardFill, borderStroke, dp(1), dp(16)));
+        for (MaterialCardView card : cardLayouts) {
+            card.setCardBackgroundColor(cardFill);
+            card.setStrokeColor(borderStroke);
+            card.setStrokeWidth(dp(1));
         }
 
         int inputFill = hasCustomBg
                 ? withAlpha(colorInputBg, isDark ? 0xB3 : 0xCC)
                 : colorInputBg;
         for (SlotRow row : slotRows) {
-            row.inputBox.setBackground(createRoundedDrawable(inputFill, borderStroke, dp(1), dp(12)));
+            row.inputLayout.setBoxBackgroundColor(inputFill);
         }
 
         if (hasCustomBg) {
@@ -946,8 +1088,9 @@ public class MainActivity extends Activity {
     }
 
     private View buildAboutCard() {
-        LinearLayout card = createCardLayout();
-        card.setOrientation(LinearLayout.VERTICAL);
+        MaterialCardView card = createCardLayout();
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
@@ -955,44 +1098,47 @@ public class MainActivity extends Activity {
 
         TextView title = new TextView(this);
         title.setText("关于模块");
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        title.setTypeface(title.getTypeface(), Typeface.BOLD);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        title.setTypeface(appFont, Typeface.BOLD);
         title.setTextColor(colorTextPrimary);
         header.addView(title);
 
-        TextView versionBadge = new TextView(this);
-        versionBadge.setText(getAppVersionName());
-        versionBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        Chip versionBadge = createCompactChip(getAppVersionName());
         versionBadge.setTextColor(colorTextSecondary);
-        versionBadge.setBackground(createRoundedDrawable(colorInputBg, colorBorder, dp(1), dp(6)));
-        versionBadge.setPadding(dp(8), dp(4), dp(8), dp(4));
+        versionBadge.setChipBackgroundColor(ColorStateList.valueOf(colorInputBg));
+        versionBadge.setChipStrokeColor(ColorStateList.valueOf(colorBorder));
         LinearLayout.LayoutParams verLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         verLp.leftMargin = dp(8);
-        versionBadge.setLayoutParams(verLp);
-        header.addView(versionBadge);
+        verLp.gravity = Gravity.CENTER_VERTICAL;
+        header.addView(versionBadge, verLp);
 
-        card.addView(header);
+        content.addView(header);
 
         TextView meta = new TextView(this);
         meta.setText("开发者：猫薄荷与风 · MikotoNetwork\n开源协议：Apache 2.0\n内置字体：Noto Sans SC (SIL OFL 1.1)");
         meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        meta.setTypeface(appFont);
         meta.setLineSpacing(dp(4), 1f);
         meta.setTextColor(colorTextSecondary);
         meta.setPadding(0, dp(8), 0, dp(12));
-        card.addView(meta);
+        content.addView(meta);
 
-        View divider = new View(this);
-        divider.setBackgroundColor(colorBorder);
+        MaterialDivider divider = new MaterialDivider(this);
+        divider.setDividerColor(colorBorder);
+        divider.setDividerInsetStart(0);
+        divider.setDividerInsetEnd(0);
         LinearLayout.LayoutParams divLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         divLp.bottomMargin = dp(6);
         divider.setLayoutParams(divLp);
-        card.addView(divider);
+        content.addView(divider);
 
-        card.addView(createLinkRow("项目主页", "sim.ltingyuanfang.cn ↗", HOMEPAGE_URL));
-        card.addView(createLinkRow("GitHub 仓库", "SIMUnlockMoudle ↗", GITHUB_URL));
+        content.addView(createLinkRow("项目主页", "sim.ltingyuanfang.cn ↗", HOMEPAGE_URL));
+        content.addView(createLinkRow("GitHub 仓库", "SIMUnlockMoudle ↗", GITHUB_URL));
 
+        card.addView(content, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
         return card;
     }
 
@@ -1000,8 +1146,11 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(6), dp(10), dp(6), dp(10));
-        row.setBackground(createItemRippleDrawable(dp(10)));
+        row.setPadding(dp(8), dp(12), dp(8), dp(12));
+        TypedValue outValue = new TypedValue();
+        if (getTheme().resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)) {
+            row.setBackgroundResource(outValue.resourceId);
+        }
         row.setClickable(true);
         row.setFocusable(true);
         row.setOnClickListener(v -> openUrl(targetUrl));
@@ -1009,6 +1158,7 @@ public class MainActivity extends Activity {
         TextView labelTv = new TextView(this);
         labelTv.setText(label);
         labelTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        labelTv.setTypeface(appFont);
         labelTv.setTextColor(colorTextPrimary);
         labelTv.setSingleLine(true);
         row.addView(labelTv, new LinearLayout.LayoutParams(
@@ -1017,6 +1167,7 @@ public class MainActivity extends Activity {
         TextView urlTv = new TextView(this);
         urlTv.setText(displayUrl);
         urlTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        urlTv.setTypeface(appFont);
         urlTv.setTextColor(colorAccent);
         urlTv.setSingleLine(true);
         urlTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
@@ -1117,34 +1268,43 @@ public class MainActivity extends Activity {
                 row.configured = valid;
 
                 if (legacy) {
-                    row.badge.setText("旧版需重存");
-                    row.badge.setTextColor(colorWarning);
-                    row.badge.setBackground(createRoundedDrawable(
-                            withAlpha(colorWarning, isDark ? 0x26 : 0x1A),
-                            Color.TRANSPARENT, 0, dp(6)));
+                    styleBadge(row.badge, BADGE_LEGACY);
                     row.clearBtn.setVisibility(View.VISIBLE);
-                    row.input.setHint("旧版密文已失效，请输入 PIN 重新保存");
+                    row.inputLayout.setHint("旧版密文已失效，请输入 PIN 重新保存");
+                } else if (valid) {
+                    styleBadge(row.badge, BADGE_CONFIGURED);
+                    row.clearBtn.setVisibility(View.VISIBLE);
+                    row.inputLayout.setHint("已加密保护（输入新 PIN 可覆盖）");
                 } else {
-                    styleBadge(row.badge, valid);
-                    row.clearBtn.setVisibility(valid ? View.VISIBLE : View.GONE);
-                    row.input.setHint(valid
-                            ? "已加密保护（输入新 PIN 可覆盖）"
-                            : "输入 4-8 位 PIN 码（留空跳过）");
+                    styleBadge(row.badge, BADGE_UNCONFIGURED);
+                    row.clearBtn.setVisibility(View.GONE);
+                    row.inputLayout.setHint("输入 4-8 位 PIN 码（留空跳过）");
                 }
             }
         } catch (Throwable ignored) {
         }
     }
 
-    private void styleBadge(TextView badge, boolean configured) {
-        if (configured) {
-            badge.setText("已加密保存");
-            badge.setTextColor(colorSuccess);
-            badge.setBackground(createRoundedDrawable(colorSuccessBg, Color.TRANSPARENT, 0, dp(6)));
+    private void styleBadge(Chip chip, int state) {
+        if (state == BADGE_CONFIGURED) {
+            chip.setText("已加密保存");
+            chip.setTextColor(colorSuccess);
+            chip.setChipBackgroundColor(ColorStateList.valueOf(colorSuccessBg));
+            chip.setChipStrokeColor(ColorStateList.valueOf(Color.TRANSPARENT));
+            chip.setChipStrokeWidth(0);
+        } else if (state == BADGE_LEGACY) {
+            chip.setText("旧版需重存");
+            chip.setTextColor(colorWarning);
+            chip.setChipBackgroundColor(ColorStateList.valueOf(
+                    withAlpha(colorWarning, isDark ? 0x26 : 0x1A)));
+            chip.setChipStrokeColor(ColorStateList.valueOf(Color.TRANSPARENT));
+            chip.setChipStrokeWidth(0);
         } else {
-            badge.setText("未配置");
-            badge.setTextColor(colorTextSecondary);
-            badge.setBackground(createRoundedDrawable(colorInputBg, colorBorder, dp(1), dp(6)));
+            chip.setText("未配置");
+            chip.setTextColor(colorTextSecondary);
+            chip.setChipBackgroundColor(ColorStateList.valueOf(colorInputBg));
+            chip.setChipStrokeColor(ColorStateList.valueOf(colorBorder));
+            chip.setChipStrokeWidth(dp(1));
         }
     }
 
@@ -1158,6 +1318,7 @@ public class MainActivity extends Activity {
             for (SlotRow row : slotRows) {
                 if (row.slotIndex == slotIndex) {
                     row.input.setText("");
+                    row.inputLayout.setError(null);
                     break;
                 }
             }
@@ -1179,11 +1340,14 @@ public class MainActivity extends Activity {
         final List<String> pins = new ArrayList<>();
 
         for (SlotRow row : slotRows) {
-            String pin = row.input.getText().toString().trim();
+            row.inputLayout.setError(null);
+            String pin = row.input.getText() != null ? row.input.getText().toString().trim() : "";
             if (pin.isEmpty()) {
                 continue;
             }
             if (pin.length() < 4 || pin.length() > 8) {
+                row.inputLayout.setError("PIN 长度应为 4-8 位");
+                row.input.requestFocus();
                 Toast.makeText(
                         this,
                         "SIM " + (row.slotIndex + 1) + " PIN 长度应为 4-8 位",
@@ -1240,6 +1404,7 @@ public class MainActivity extends Activity {
                     for (SlotRow row : slotRows) {
                         if (slotIndices.contains(row.slotIndex)) {
                             row.input.setText("");
+                            row.inputLayout.setError(null);
                         }
                     }
                     refreshSlotBadges();
@@ -1300,18 +1465,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    private LinearLayout createCardLayout() {
-        LinearLayout card = new LinearLayout(this);
-        card.setBackground(createRoundedDrawable(colorCard, colorBorder, dp(1), dp(16)));
-        card.setPadding(dp(16), dp(16), dp(16), dp(16));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(12);
-        card.setLayoutParams(lp);
-        cardLayouts.add(card);
-        return card;
-    }
-
     private GradientDrawable createRoundedDrawable(int fillColor, int strokeColor, int strokeWidth, int radiusPx) {
         GradientDrawable d = new GradientDrawable();
         d.setColor(fillColor);
@@ -1329,17 +1482,6 @@ public class MainActivity extends Activity {
         return d;
     }
 
-    private RippleDrawable createRippleDrawable(int fillColor, int radiusPx) {
-        GradientDrawable content = createRoundedDrawable(fillColor, Color.TRANSPARENT, 0, radiusPx);
-        return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), content, content);
-    }
-
-    private RippleDrawable createItemRippleDrawable(int radiusPx) {
-        int rippleColor = isDark ? 0x1AFFFFFF : 0x14000000;
-        GradientDrawable mask = createRoundedDrawable(Color.WHITE, Color.TRANSPARENT, 0, radiusPx);
-        return new RippleDrawable(ColorStateList.valueOf(rippleColor), null, mask);
-    }
-
     private int dp(int value) {
         return Math.round(TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics()));
@@ -1347,15 +1489,16 @@ public class MainActivity extends Activity {
 
     private static final class SlotRow {
         final int slotIndex;
-        final LinearLayout inputBox;
-        final EditText input;
-        final TextView badge;
-        final TextView clearBtn;
+        final TextInputLayout inputLayout;
+        final TextInputEditText input;
+        final Chip badge;
+        final MaterialButton clearBtn;
         boolean configured;
 
-        SlotRow(int slotIndex, LinearLayout inputBox, EditText input, TextView badge, TextView clearBtn) {
+        SlotRow(int slotIndex, TextInputLayout inputLayout, TextInputEditText input,
+                Chip badge, MaterialButton clearBtn) {
             this.slotIndex = slotIndex;
-            this.inputBox = inputBox;
+            this.inputLayout = inputLayout;
             this.input = input;
             this.badge = badge;
             this.clearBtn = clearBtn;
