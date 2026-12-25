@@ -645,7 +645,7 @@ public class MainActivity extends AppCompatActivity {
         inputLayout.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
         inputLayout.setBoxCornerRadii(dp(12), dp(12), dp(12), dp(12));
         inputLayout.setHint("输入 4-8 位 PIN 码（留空跳过）");
-        inputLayout.setEndIconMode(TextInputLayout.END_ICON_PASSWORD);
+        inputLayout.setEndIconMode(TextInputLayout.END_ICON_PASSWORD_TOGGLE);
         inputLayout.setBoxBackgroundColor(colorInputBg);
         inputLayout.setTypeface(appFont);
         LinearLayout.LayoutParams boxLp = new LinearLayout.LayoutParams(
