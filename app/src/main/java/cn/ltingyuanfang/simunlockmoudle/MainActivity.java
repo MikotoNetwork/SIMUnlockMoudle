@@ -609,7 +609,7 @@ public class MainActivity extends AppCompatActivity {
         labelLp.gravity = Gravity.CENTER_VERTICAL;
         header.addView(label, labelLp);
 
-        Chip badge = createCompactChip(R.string.not_configured+"");
+        Chip badge = createCompactChip(getString(R.string.not_configured));
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         badgeLp.leftMargin = dp(8);
@@ -721,7 +721,13 @@ public class MainActivity extends AppCompatActivity {
                 buttonView.setChecked(!isChecked);
                 Toast.makeText(this, R.string.switch_failed, Toast.LENGTH_LONG).show();
             } else {
-                Toast.makeText(this, isChecked ? R.string.desktop_icons_have_been_hidden+"" : R.string.desktop_icons_have_been_restored+"", Toast.LENGTH_SHORT).show();
+                Toast.makeText(
+                        this,
+                        isChecked
+                                ? getString(R.string.desktop_icons_have_been_hidden)
+                                : getString(R.string.desktop_icons_have_been_restored),
+                        Toast.LENGTH_SHORT
+                ).show();
             }
         });
         row.addView(hideSwitch);
@@ -825,7 +831,7 @@ public class MainActivity extends AppCompatActivity {
         blurLabelRow.addView(blurLabel, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         bgBlurValueTv = new TextView(this);
-        bgBlurValueTv.setText(bgBlurRadius == 0 ? R.string.close+"" : (bgBlurRadius + " dp"));
+        bgBlurValueTv.setText(bgBlurRadius == 0 ? getString(R.string.close) : (bgBlurRadius + " dp"));
         bgBlurValueTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         bgBlurValueTv.setTypeface(appFont);
         bgBlurValueTv.setTextColor(colorTextPrimary);
@@ -840,7 +846,7 @@ public class MainActivity extends AppCompatActivity {
         blurSlider.setTickVisible(false);
         blurSlider.addOnChangeListener((slider, value, fromUser) -> {
             bgBlurRadius = Math.round(value);
-            bgBlurValueTv.setText(bgBlurRadius == 0 ? R.string.close+"" : (bgBlurRadius + " dp"));
+            bgBlurValueTv.setText(bgBlurRadius == 0 ? getString(R.string.close) : (bgBlurRadius + " dp"));
             applyBackgroundBlur();
         });
         blurSlider.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
@@ -925,7 +931,7 @@ public class MainActivity extends AppCompatActivity {
                 fallback.setType("image/*");
                 startActivityForResult(fallback, REQ_PICK_BG_IMAGE);
             } catch (Throwable e) {
-                Toast.makeText(this,R.string.unable_to_open_the_system_photo_album, Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, R.string.unable_to_open_the_system_photo_album, Toast.LENGTH_SHORT).show();
             }
         }
     }
@@ -961,20 +967,20 @@ public class MainActivity extends AppCompatActivity {
                     targetFile.delete();
                 }
                 if (!tempFile.renameTo(targetFile)) {
-                    throw new IllegalStateException(R.string.failed_to_rename_background_cache_file+"");
+                    throw new IllegalStateException(getString(R.string.failed_to_rename_background_cache_file));
                 }
 
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed()) {
                         bgImageView.setImageBitmap(bitmap);
                         updateBackgroundUiState(true);
-                        Toast.makeText(this, R.string.background_image_has_been_updated+"", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, R.string.background_image_has_been_updated, Toast.LENGTH_SHORT).show();
                     }
                 });
             } catch (Throwable t) {
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed()) {
-                        Toast.makeText(this, R.string.image_failed_to_load_please_try_again+"", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, R.string.image_failed_to_load_please_try_again, Toast.LENGTH_SHORT).show();
                     }
                 });
             }
@@ -1016,7 +1022,7 @@ public class MainActivity extends AppCompatActivity {
                 bgFile.delete();
             }
         });
-        Toast.makeText(this, R.string.the_default_background_has_been_restored+"", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, R.string.the_default_background_has_been_restored, Toast.LENGTH_SHORT).show();
     }
 
     private void updateBackgroundUiState(boolean hasCustomBg) {
@@ -1024,7 +1030,11 @@ public class MainActivity extends AppCompatActivity {
         bgScrimView.setVisibility(hasCustomBg ? View.VISIBLE : View.GONE);
         bgResetBtn.setVisibility(hasCustomBg ? View.VISIBLE : View.GONE);
         bgScrimControlBox.setVisibility(hasCustomBg ? View.VISIBLE : View.GONE);
-        bgDescView.setText(hasCustomBg ? R.string.custom_album_background_applied+"" : R.string.select_a_picture_from_the_photo_album_as_a_custom_background+"");
+        bgDescView.setText(
+                hasCustomBg
+                        ? getString(R.string.custom_album_background_applied)
+                        : getString(R.string.select_a_picture_from_the_photo_album_as_a_custom_background)
+        );
         applyBackgroundBlur();
         applyScrimAlpha();
         applyCardBackgrounds(hasCustomBg);
@@ -1134,8 +1144,8 @@ public class MainActivity extends AppCompatActivity {
         divider.setLayoutParams(divLp);
         content.addView(divider);
 
-        content.addView(createLinkRow(R.string.project_homepage+"", "sim.ltingyuanfang.cn ↗", HOMEPAGE_URL));
-        content.addView(createLinkRow(R.string.github_repository+"", "SIMUnlockMoudle ↗", GITHUB_URL));
+        content.addView(createLinkRow(getString(R.string.project_homepage), "sim.ltingyuanfang.cn ↗", HOMEPAGE_URL));
+        content.addView(createLinkRow(getString(R.string.github_repository), "SIMUnlockMoudle ↗", GITHUB_URL));
 
         card.addView(content, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
@@ -1185,7 +1195,7 @@ public class MainActivity extends AppCompatActivity {
             Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
             startActivity(intent);
         } catch (Throwable t) {
-            Toast.makeText(this, R.string.unable_to_open_the_link+"" + url, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, getString(R.string.unable_to_open_the_link) + url, Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -1232,7 +1242,10 @@ public class MainActivity extends AppCompatActivity {
             if (active && xposedService != null) {
                 statusDot.setBackground(createCircleDrawable(colorSuccess));
                 statusTitle.setText(R.string.module_has_been_activated);
-                String info = "API " + xposedService.getApiVersion() + " ·  " +R.string.detected+ slotRows.size() + R.string.a_card_slot;
+                String info = "API " + xposedService.getApiVersion()
+                        + " ·  " + getString(R.string.detected)
+                        + slotRows.size()
+                        + getString(R.string.a_card_slot);
                 try {
                     String fwName = xposedService.getFrameworkName();
                     if (fwName != null && !fwName.isEmpty()) {
@@ -1323,7 +1336,11 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
             refreshSlotBadges();
-            Toast.makeText(this, R.string.sim_cleared+"" + (slotIndex + 1) +R.string.configuration, Toast.LENGTH_SHORT).show();
+            Toast.makeText(
+                    this,
+                    getString(R.string.sim_cleared) + (slotIndex + 1) + getString(R.string.configuration),
+                    Toast.LENGTH_SHORT
+            ).show();
         } catch (Throwable t) {
             Toast.makeText(this, R.string.clear_failed, Toast.LENGTH_SHORT).show();
         }
@@ -1346,11 +1363,11 @@ public class MainActivity extends AppCompatActivity {
                 continue;
             }
             if (pin.length() < 4 || pin.length() > 8) {
-                row.inputLayout.setError(R.string.The_PIN_length_should_be_4_to_8_digits+"");
+                row.inputLayout.setError(getString(R.string.The_PIN_length_should_be_4_to_8_digits));
                 row.input.requestFocus();
                 Toast.makeText(
                         this,
-                        "SIM " + (row.slotIndex + 1) +R.string.The_PIN_length_should_be_4_to_8_digits,
+                        "SIM " + (row.slotIndex + 1) + getString(R.string.The_PIN_length_should_be_4_to_8_digits),
                         Toast.LENGTH_SHORT
                 ).show();
                 return;
@@ -1377,7 +1394,7 @@ public class MainActivity extends AppCompatActivity {
             try {
                 IPinCryptoService svc = cryptoService;
                 if (svc == null) {
-                    throw new IllegalStateException(R.string.service_not_bound+"");
+                    throw new IllegalStateException(getString(R.string.service_not_bound));
                 }
 
                 SharedPreferences prefs = service.getRemotePreferences("sim_unlock");
@@ -1389,7 +1406,7 @@ public class MainActivity extends AppCompatActivity {
                     String pin = pins.get(i);
                     String cipher = svc.encryptPin(token, slot, pin);
                     if (cipher == null || !cipher.startsWith(PinCrypto.V2_PREFIX)) {
-                        throw new IllegalStateException(R.string.invalid_encrypted_return_format+"");
+                        throw new IllegalStateException(getString(R.string.invalid_encrypted_return_format));
                     }
                     editor.putString("pin_enc_slot_" + slot, cipher);
                     updated++;
@@ -1411,7 +1428,7 @@ public class MainActivity extends AppCompatActivity {
                     updateFrameworkStatus(xposedService != null);
                     Toast.makeText(
                             MainActivity.this,
-                            R.string.save_success + finalUpdated + +R.string.card+" ）",
+                            getString(R.string.save_success) + finalUpdated + getString(R.string.card) + " ）",
                             Toast.LENGTH_SHORT
                     ).show();
                 });
@@ -1424,7 +1441,7 @@ public class MainActivity extends AppCompatActivity {
                     updateFrameworkStatus(xposedService != null);
                     Toast.makeText(
                             MainActivity.this,
-                            R.string.save_error + (t.getMessage() != null
+                            getString(R.string.save_error) + (t.getMessage() != null
                                     ? t.getMessage()
                                     : t.getClass().getSimpleName()),
                             Toast.LENGTH_LONG
