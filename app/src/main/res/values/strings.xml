@@ -1,7 +1,48 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">SIMUnlockMoudle</string>
-    <string name="module_description">Auto-unlock single/dual SIM PIN on boot via libxposed API 102, with local encrypted storage. By Catnip &amp; Wind</string>
+    <string name="module_description">Auto-unlock single/dual SIM PIN on boot via libxposed API 102, Local Hardware Encrypted Storage. By Catnip &amp; Wind</string>
+    <string name="encrypted_bt">Encrypted Save Profile</string>
+    <string name="enc_tips">Safety tip: Your PIN is protected by the Android Keystore (TEE/StrongBox) and stored encrypted with AES-256-GCM, never logged; on each startup, each slot strictly tries to unlock only once to prevent triggering a PUK lock by mistake.</string>
+    <string name="clean">clean</string>
+    <string name="not_configured">Not Configured</string>
+    <string name="edit_hint">Enter a 4-8 digit PIN code (leave blank to skip)</string>
+    <string name="hide_desktop_icons">Hide Desktop Icons</string>
+    <string name="hide_tips">After being hidden, this page can still be opened by clicking the module in the LSPosed manager.</string>
+    <string name="switch_failed">Switch failed, please confirm that MainActivityAlias is declared in the Manifest.</string>
+    <string name="desktop_icons_have_been_hidden">Desktop icons have been hidden</string>
+    <string name="desktop_icons_have_been_restored">Desktop icons have been restored</string>
+    <string name="page_background_image">Page Background Image</string>
+    <string name="Select_a_picture_from_the_photo_album_as_a_custom_background">Select a picture from the photo album as a custom background</string>
+    <string name="restore_defaults">Restore Defaults</string>
+    <string name="select_image">Select Image</string>
+    <string name="background_blur_level">Background Blur Level</string>
+    <string name="close">Close</string>
+    <string name="background_mask_opacity">Background mask opacity</string>
+    <string name="unable_to_open_the_system_photo_album">Unable to open the system photo album</string>
+    <string name="failed_to_rename_background_cache_file">Failed to rename background cache file</string>
+    <string name="background_image_has_been_updated">Background image has been updated</string>
+    <string name="image_failed_to_load_please_try_again">Image failed to load, please try again</string>
+    <string name="the_default_background_has_been_restored">The default background has been restored</string>
+    <string name="custom_album_background_applied">Custom album background applied</string>
+    <string name="select_a_picture_from_the_photo_album_as_a_custom_background">Select a picture from the photo album as a custom background</string>
+    <string name="about_the_module">About The Module</string>
+    <string name="about_the_moudle_info">Developer: Catnip &amp; Wind· MikotoNetwork
+Open Source License: Apache 2.0
+Built-in Font: Noto Sans SC (SIL OFL 1.1)</string>
+    <string name="project_homepage">Project Homepage</string>
+    <string name="github_repository">GitHub repository</string>
+    <string name="unable_to_open_the_link">Unable to open the link:</string>
+    <string name="module_has_been_activated">The module has been activated</string>
+    <string name="not_activated">Module not activated</string>
+    <string name="not_activated_info">Please enable this module in the LSPosed Manager and check System UI.</string>
+    <string name="detected">Detected</string>
+    <string name="a_card_slot">a card slot</string>
+    <string name="old">The old encrypted text has expired. Please enter your PIN to save it again.</string>
+    <string name="saved">Encrypted protection enabled (enter a new PIN to override)</string>
+    <string name="saved_with_encryption">Saved with encryption</string>
+    <string name="old_version_needs_to_be_saved_again">The old version needs to be saved again</string>
+
 
 
 </resources>

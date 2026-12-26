@@ -453,14 +453,14 @@ public class MainActivity extends AppCompatActivity {
         headerBox.setLayoutParams(headerLp);
 
         TextView title = new TextView(this);
-        title.setText("SIM 自动解锁");
+        title.setText(R.string.app_name);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
         title.setTypeface(appFont, Typeface.BOLD);
         title.setTextColor(colorTextPrimary);
         headerBox.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("LSPosed API 102 · Android Keystore / TEE 加密");
+        subtitle.setText(R.string.module_description);
         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         subtitle.setTypeface(appFont);
         subtitle.setTextColor(colorTextSecondary);
@@ -476,7 +476,7 @@ public class MainActivity extends AppCompatActivity {
         }
 
         saveButton = new MaterialButton(this);
-        saveButton.setText("加密保存配置");
+        saveButton.setText(R.string.encrypted_bt);
         saveButton.setAllCaps(false);
         saveButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         saveButton.setTypeface(appFont, Typeface.BOLD);
@@ -501,7 +501,7 @@ public class MainActivity extends AppCompatActivity {
         root.addView(buildAboutCard());
 
         footerView = new TextView(this);
-        footerView.setText("安全提示：PIN 码由 Android Keystore（TEE/StrongBox）保护并以 AES-256-GCM 加密存储，永不输出至日志；每次开机每个卡槽严格仅尝试解锁一次，以防误填触发 PUK 锁。");
+        footerView.setText(R.string.enc_tips);
         footerView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         footerView.setTypeface(appFont);
         footerView.setLineSpacing(dp(4), 1f);
@@ -609,7 +609,7 @@ public class MainActivity extends AppCompatActivity {
         labelLp.gravity = Gravity.CENTER_VERTICAL;
         header.addView(label, labelLp);
 
-        Chip badge = createCompactChip("未配置");
+        Chip badge = createCompactChip(R.string.not_configured+"");
         LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         badgeLp.leftMargin = dp(8);
@@ -621,7 +621,7 @@ public class MainActivity extends AppCompatActivity {
 
         MaterialButton clearBtn = new MaterialButton(
                 this, null, com.google.android.material.R.attr.borderlessButtonStyle);
-        clearBtn.setText("清除");
+        clearBtn.setText(R.string.clean);
         clearBtn.setAllCaps(false);
         clearBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         clearBtn.setTypeface(appFont);
@@ -644,7 +644,7 @@ public class MainActivity extends AppCompatActivity {
         TextInputLayout inputLayout = new TextInputLayout(this);
         inputLayout.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
         inputLayout.setBoxCornerRadii(dp(12), dp(12), dp(12), dp(12));
-        inputLayout.setHint("输入 4-8 位 PIN 码（留空跳过）");
+        inputLayout.setHint(R.string.edit_hint);
         inputLayout.setEndIconMode(TextInputLayout.END_ICON_PASSWORD_TOGGLE);
         inputLayout.setBoxBackgroundColor(colorInputBg);
         inputLayout.setTypeface(appFont);
@@ -696,14 +696,14 @@ public class MainActivity extends AppCompatActivity {
         textBox.setOrientation(LinearLayout.VERTICAL);
 
         TextView title = new TextView(this);
-        title.setText("隐藏桌面图标");
+        title.setText(R.string.hide_desktop_icons);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         title.setTypeface(appFont, Typeface.BOLD);
         title.setTextColor(colorTextPrimary);
         textBox.addView(title);
 
         TextView desc = new TextView(this);
-        desc.setText("隐藏后仍可在 LSPosed 管理器中点击模块打开本页");
+        desc.setText(R.string.hide_tips);
         desc.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         desc.setTypeface(appFont);
         desc.setLineSpacing(dp(3), 1f);
@@ -719,9 +719,9 @@ public class MainActivity extends AppCompatActivity {
         hideSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (!setLauncherIconHidden(isChecked)) {
                 buttonView.setChecked(!isChecked);
-                Toast.makeText(this, "切换失败，请确认 Manifest 已声明 MainActivityAlias", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, R.string.switch_failed, Toast.LENGTH_LONG).show();
             } else {
-                Toast.makeText(this, isChecked ? "已隐藏桌面图标" : "已恢复桌面图标", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, isChecked ? R.string.desktop_icons_have_been_hidden+"" : R.string.desktop_icons_have_been_restored+"", Toast.LENGTH_SHORT).show();
             }
         });
         row.addView(hideSwitch);
@@ -744,14 +744,14 @@ public class MainActivity extends AppCompatActivity {
         textBox.setOrientation(LinearLayout.VERTICAL);
 
         TextView title = new TextView(this);
-        title.setText("页面背景图片");
+        title.setText(R.string.page_background_image);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         title.setTypeface(appFont, Typeface.BOLD);
         title.setTextColor(colorTextPrimary);
         textBox.addView(title);
 
         bgDescView = new TextView(this);
-        bgDescView.setText("从相册选择图片作为自定义背景");
+        bgDescView.setText(R.string.Select_a_picture_from_the_photo_album_as_a_custom_background);
         bgDescView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         bgDescView.setTypeface(appFont);
         bgDescView.setTextColor(colorTextSecondary);
@@ -762,7 +762,7 @@ public class MainActivity extends AppCompatActivity {
 
         bgResetBtn = new MaterialButton(
                 this, null, com.google.android.material.R.attr.borderlessButtonStyle);
-        bgResetBtn.setText("恢复默认");
+        bgResetBtn.setText(R.string.restore_defaults);
         bgResetBtn.setAllCaps(false);
         bgResetBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         bgResetBtn.setTypeface(appFont);
@@ -779,7 +779,7 @@ public class MainActivity extends AppCompatActivity {
 
         MaterialButton pickBtn = new MaterialButton(
                 this, null, com.google.android.material.R.attr.borderlessButtonStyle);
-        pickBtn.setText("选择图片");
+        pickBtn.setText(R.string.select_image);
         pickBtn.setAllCaps(false);
         pickBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         pickBtn.setTypeface(appFont, Typeface.BOLD);
@@ -818,14 +818,14 @@ public class MainActivity extends AppCompatActivity {
         blurLabelRow.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView blurLabel = new TextView(this);
-        blurLabel.setText("背景模糊度");
+        blurLabel.setText(R.string.background_blur_level);
         blurLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         blurLabel.setTypeface(appFont);
         blurLabel.setTextColor(colorTextSecondary);
         blurLabelRow.addView(blurLabel, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
         bgBlurValueTv = new TextView(this);
-        bgBlurValueTv.setText(bgBlurRadius == 0 ? "关闭" : (bgBlurRadius + " dp"));
+        bgBlurValueTv.setText(bgBlurRadius == 0 ? R.string.close+"" : (bgBlurRadius + " dp"));
         bgBlurValueTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         bgBlurValueTv.setTypeface(appFont);
         bgBlurValueTv.setTextColor(colorTextPrimary);
@@ -840,7 +840,7 @@ public class MainActivity extends AppCompatActivity {
         blurSlider.setTickVisible(false);
         blurSlider.addOnChangeListener((slider, value, fromUser) -> {
             bgBlurRadius = Math.round(value);
-            bgBlurValueTv.setText(bgBlurRadius == 0 ? "关闭" : (bgBlurRadius + " dp"));
+            bgBlurValueTv.setText(bgBlurRadius == 0 ? R.string.close+"" : (bgBlurRadius + " dp"));
             applyBackgroundBlur();
         });
         blurSlider.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
@@ -863,7 +863,7 @@ public class MainActivity extends AppCompatActivity {
         scrimLabelRow.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView scrimLabel = new TextView(this);
-        scrimLabel.setText("背景遮罩浓度");
+        scrimLabel.setText(R.string.background_mask_opacity);
         scrimLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         scrimLabel.setTypeface(appFont);
         scrimLabel.setTextColor(colorTextSecondary);
@@ -925,7 +925,7 @@ public class MainActivity extends AppCompatActivity {
                 fallback.setType("image/*");
                 startActivityForResult(fallback, REQ_PICK_BG_IMAGE);
             } catch (Throwable e) {
-                Toast.makeText(this, "无法打开系统相册", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this,R.string.unable_to_open_the_system_photo_album, Toast.LENGTH_SHORT).show();
             }
         }
     }
@@ -961,20 +961,20 @@ public class MainActivity extends AppCompatActivity {
                     targetFile.delete();
                 }
                 if (!tempFile.renameTo(targetFile)) {
-                    throw new IllegalStateException("重命名背景缓存文件失败");
+                    throw new IllegalStateException(R.string.failed_to_rename_background_cache_file+"");
                 }
 
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed()) {
                         bgImageView.setImageBitmap(bitmap);
                         updateBackgroundUiState(true);
-                        Toast.makeText(this, "已更新背景图片", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, R.string.background_image_has_been_updated+"", Toast.LENGTH_SHORT).show();
                     }
                 });
             } catch (Throwable t) {
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed()) {
-                        Toast.makeText(this, "图片加载失败，请重试", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(this, R.string.image_failed_to_load_please_try_again+"", Toast.LENGTH_SHORT).show();
                     }
                 });
             }
@@ -1016,7 +1016,7 @@ public class MainActivity extends AppCompatActivity {
                 bgFile.delete();
             }
         });
-        Toast.makeText(this, "已恢复默认背景", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, R.string.the_default_background_has_been_restored+"", Toast.LENGTH_SHORT).show();
     }
 
     private void updateBackgroundUiState(boolean hasCustomBg) {
@@ -1024,7 +1024,7 @@ public class MainActivity extends AppCompatActivity {
         bgScrimView.setVisibility(hasCustomBg ? View.VISIBLE : View.GONE);
         bgResetBtn.setVisibility(hasCustomBg ? View.VISIBLE : View.GONE);
         bgScrimControlBox.setVisibility(hasCustomBg ? View.VISIBLE : View.GONE);
-        bgDescView.setText(hasCustomBg ? "已应用自定义相册背景" : "从相册选择图片作为自定义背景");
+        bgDescView.setText(hasCustomBg ? R.string.custom_album_background_applied+"" : R.string.select_a_picture_from_the_photo_album_as_a_custom_background+"");
         applyBackgroundBlur();
         applyScrimAlpha();
         applyCardBackgrounds(hasCustomBg);
@@ -1097,7 +1097,7 @@ public class MainActivity extends AppCompatActivity {
         header.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView title = new TextView(this);
-        title.setText("关于模块");
+        title.setText(R.string.about_the_module);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         title.setTypeface(appFont, Typeface.BOLD);
         title.setTextColor(colorTextPrimary);
@@ -1116,7 +1116,7 @@ public class MainActivity extends AppCompatActivity {
         content.addView(header);
 
         TextView meta = new TextView(this);
-        meta.setText("开发者：猫薄荷与风 · MikotoNetwork\n开源协议：Apache 2.0\n内置字体：Noto Sans SC (SIL OFL 1.1)");
+        meta.setText(R.string.about_the_moudle_info);
         meta.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         meta.setTypeface(appFont);
         meta.setLineSpacing(dp(4), 1f);
@@ -1134,8 +1134,8 @@ public class MainActivity extends AppCompatActivity {
         divider.setLayoutParams(divLp);
         content.addView(divider);
 
-        content.addView(createLinkRow("项目主页", "sim.ltingyuanfang.cn ↗", HOMEPAGE_URL));
-        content.addView(createLinkRow("GitHub 仓库", "SIMUnlockMoudle ↗", GITHUB_URL));
+        content.addView(createLinkRow(R.string.project_homepage+"", "sim.ltingyuanfang.cn ↗", HOMEPAGE_URL));
+        content.addView(createLinkRow(R.string.github_repository+"", "SIMUnlockMoudle ↗", GITHUB_URL));
 
         card.addView(content, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
@@ -1185,7 +1185,7 @@ public class MainActivity extends AppCompatActivity {
             Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
             startActivity(intent);
         } catch (Throwable t) {
-            Toast.makeText(this, "无法打开链接：" + url, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.unable_to_open_the_link+"" + url, Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -1231,8 +1231,8 @@ public class MainActivity extends AppCompatActivity {
         try {
             if (active && xposedService != null) {
                 statusDot.setBackground(createCircleDrawable(colorSuccess));
-                statusTitle.setText("模块已激活");
-                String info = "API " + xposedService.getApiVersion() + " · 检测到 " + slotRows.size() + " 个卡槽";
+                statusTitle.setText(R.string.module_has_been_activated);
+                String info = "API " + xposedService.getApiVersion() + " ·  " +R.string.detected+ slotRows.size() + R.string.a_card_slot;
                 try {
                     String fwName = xposedService.getFrameworkName();
                     if (fwName != null && !fwName.isEmpty()) {
@@ -1245,8 +1245,8 @@ public class MainActivity extends AppCompatActivity {
                 saveButton.setAlpha(1f);
             } else {
                 statusDot.setBackground(createCircleDrawable(colorWarning));
-                statusTitle.setText("模块未激活");
-                statusSubtitle.setText("请在 LSPosed 管理器中启用本模块并勾选「系统界面」");
+                statusTitle.setText(R.string.not_activated);
+                statusSubtitle.setText(R.string.not_activated_info);
                 saveButton.setEnabled(false);
                 saveButton.setAlpha(0.55f);
             }
@@ -1270,15 +1270,15 @@ public class MainActivity extends AppCompatActivity {
                 if (legacy) {
                     styleBadge(row.badge, BADGE_LEGACY);
                     row.clearBtn.setVisibility(View.VISIBLE);
-                    row.inputLayout.setHint("旧版密文已失效，请输入 PIN 重新保存");
+                    row.inputLayout.setHint(R.string.old);
                 } else if (valid) {
                     styleBadge(row.badge, BADGE_CONFIGURED);
                     row.clearBtn.setVisibility(View.VISIBLE);
-                    row.inputLayout.setHint("已加密保护（输入新 PIN 可覆盖）");
+                    row.inputLayout.setHint(R.string.saved);
                 } else {
                     styleBadge(row.badge, BADGE_UNCONFIGURED);
                     row.clearBtn.setVisibility(View.GONE);
-                    row.inputLayout.setHint("输入 4-8 位 PIN 码（留空跳过）");
+                    row.inputLayout.setHint(R.string.edit_hint);
                 }
             }
         } catch (Throwable ignored) {
@@ -1287,13 +1287,13 @@ public class MainActivity extends AppCompatActivity {
 
     private void styleBadge(Chip chip, int state) {
         if (state == BADGE_CONFIGURED) {
-            chip.setText("已加密保存");
+            chip.setText(R.string.saved_with_encryption);
             chip.setTextColor(colorSuccess);
             chip.setChipBackgroundColor(ColorStateList.valueOf(colorSuccessBg));
             chip.setChipStrokeColor(ColorStateList.valueOf(Color.TRANSPARENT));
             chip.setChipStrokeWidth(0);
         } else if (state == BADGE_LEGACY) {
-            chip.setText("旧版需重存");
+            chip.setText(R.string.old_version_needs_to_be_saved_again);
             chip.setTextColor(colorWarning);
             chip.setChipBackgroundColor(ColorStateList.valueOf(
                     withAlpha(colorWarning, isDark ? 0x26 : 0x1A)));

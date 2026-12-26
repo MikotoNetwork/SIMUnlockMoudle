@@ -1,4 +1,47 @@
 <resources>
     <string name="app_name">SIM 自动解锁</string>
-    <string name="module_description">基于 libxposed API 102 的单/双卡 SIM PIN 开机自动解锁模块，本地加密存储 By 猫薄荷与风</string>
+    <string name="module_description">基于 libxposed API 102 的单/双卡 SIM PIN 开机自动解锁模块，本地硬件加密存储 By 猫薄荷与风</string>
+    <string name="encrypted_bt">加密保存配置</string>
+    <string name="enc_tips">安全提示：PIN 码由 Android Keystore（TEE/StrongBox）保护并以 AES-256-GCM 加密存储，永不输出至日志；每次开机每个卡槽严格仅尝试解锁一次，以防误填触发 PUK 被锁</string>
+    <string name="clean">清除</string>
+    <string name="not_configured">未配置</string>
+    <string name="edit_hint">输入 4-8 位 PIN 码（留空跳过）</string>
+    <string name="hide_desktop_icons">隐藏桌面图标</string>
+    <string name="hide_tips">隐藏后仍可在 LSPosed 管理器中点击模块打开本页</string>
+    <string name="desktop_icons_have_been_hidden">已隐藏桌面图标</string>
+    <string name="desktop_icons_have_been_restored">已恢复桌面图标</string>
+    <string name="switch_failed">切换失败，请确认 Manifest 已声明 MainActivityAlias</string>
+    <string name="page_background_image">页面背景图片</string>
+    <string name="Select_a_picture_from_the_photo_album_as_a_custom_background">从相册选择图片作为自定义背景</string>
+    <string name="restore_defaults">恢复默认</string>
+    <string name="select_image">选择图片</string>
+    <string name="background_blur_level">背景模糊度</string>
+    <string name="close">关闭</string>
+    <string name="background_mask_opacity">背景遮罩浓度</string>
+    <string name="unable_to_open_the_system_photo_album">无法打开系统相册</string>
+    <string name="failed_to_rename_background_cache_file">重命名背景缓存文件失败</string>
+    <string name="background_image_has_been_updated">已更新背景图片</string>
+    <string name="image_failed_to_load_please_try_again">图片加载失败，请重试</string>
+    <string name="the_default_background_has_been_restored">已恢复默认背景</string>
+    <string name="custom_album_background_applied">已应用自定义相册背景</string>
+    <string name="select_a_picture_from_the_photo_album_as_a_custom_background">从相册选择图片作为自定义背景</string>
+    <string name="about_the_module">关于模块</string>
+    <string name="about_the_moudle_info">开发者： · MikotoNetwork
+开源协议：Apache 2.0
+内置字体：Noto Sans SC (SIL OFL 1.1)</string>
+    <string name="project_homepage">项目主页</string>
+    <string name="github_repository">Github仓库</string>
+    <string name="unable_to_open_the_link">无法打开链接：</string>
+    <string name="module_has_been_activated">模块已激活</string>
+    <string name="not_activated">模块未激活</string>
+    <string name="not_activated_info">请在 LSPosed 管理器中启用本模块并勾选「系统界面」</string>
+    <string name="detected">检测到</string>
+    <string name="a_card_slot">个卡槽</string>
+    <string name="old">旧版密文已失效，请输入 PIN 重新保存</string>
+    <string name="saved">已加密保护（输入新 PIN 可覆盖）</string>
+    <string name="saved_with_encryption">已加密保存</string>
+    <string name="old_version_needs_to_be_saved_again">旧版需重存</string>
+
+    
+
 </resources>
