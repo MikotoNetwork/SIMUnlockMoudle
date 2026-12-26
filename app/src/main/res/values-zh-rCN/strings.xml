@@ -41,6 +41,21 @@
     <string name="saved">已加密保护（输入新 PIN 可覆盖）</string>
     <string name="saved_with_encryption">已加密保存</string>
     <string name="old_version_needs_to_be_saved_again">旧版需重存</string>
+    <string name="not_configured_txt">未配置</string>
+    <string name="sim_cleared">已清除 SIM</string>
+    <string name="configuration">配置</string>
+    <string name="clear_failed">清除失败</string>
+    <string name="The_PIN_length_should_be_4_to_8_digits">PIN 长度应为 4-8 位</string>
+    <string name="no_input">未输入新的 PIN 码</string>
+    <string name="init_error">无法初始化控制令牌</string>
+    <string name="service_not_bound">AIDL 服务未绑定</string>
+    <string name="invalid_encrypted_return_format">加密返回格式无效</string>
+    <string name="save_success">已加密保存（共更新</string>
+    <string name="card">张卡</string>
+    <string name="save_error">加密保存失败：</string>
+    <string name="connection_timed_out">连接 SystemUI 加密服务超时，请确认模块已激活并勾选「系统界面」</string>
+
+
 
     
 

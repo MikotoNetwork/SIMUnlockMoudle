@@ -1317,22 +1317,22 @@ public class MainActivity extends AppCompatActivity {
             prefs.edit().remove("pin_enc_slot_" + slotIndex).apply();
             for (SlotRow row : slotRows) {
                 if (row.slotIndex == slotIndex) {
-                    row.input.setText("");
+                    row.input.setText(R.string.not_configured_txt);
                     row.inputLayout.setError(null);
                     break;
                 }
             }
             refreshSlotBadges();
-            Toast.makeText(this, "已清除 SIM " + (slotIndex + 1) + " 配置", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.sim_cleared+"" + (slotIndex + 1) +R.string.configuration, Toast.LENGTH_SHORT).show();
         } catch (Throwable t) {
-            Toast.makeText(this, "清除失败", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.clear_failed, Toast.LENGTH_SHORT).show();
         }
     }
 
     private void savePins() {
         final XposedService service = xposedService;
         if (service == null) {
-            Toast.makeText(this, "模块未激活", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.not_activated, Toast.LENGTH_SHORT).show();
             return;
         }
 
@@ -1346,11 +1346,11 @@ public class MainActivity extends AppCompatActivity {
                 continue;
             }
             if (pin.length() < 4 || pin.length() > 8) {
-                row.inputLayout.setError("PIN 长度应为 4-8 位");
+                row.inputLayout.setError(R.string.The_PIN_length_should_be_4_to_8_digits+"");
                 row.input.requestFocus();
                 Toast.makeText(
                         this,
-                        "SIM " + (row.slotIndex + 1) + " PIN 长度应为 4-8 位",
+                        "SIM " + (row.slotIndex + 1) +R.string.The_PIN_length_should_be_4_to_8_digits,
                         Toast.LENGTH_SHORT
                 ).show();
                 return;
@@ -1360,13 +1360,13 @@ public class MainActivity extends AppCompatActivity {
         }
 
         if (pins.isEmpty()) {
-            Toast.makeText(this, "未输入新的 PIN 码", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.no_input, Toast.LENGTH_SHORT).show();
             return;
         }
 
         final String token = ensureControlToken();
         if (token == null) {
-            Toast.makeText(this, "无法初始化控制令牌", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.init_error, Toast.LENGTH_SHORT).show();
             return;
         }
 
@@ -1377,7 +1377,7 @@ public class MainActivity extends AppCompatActivity {
             try {
                 IPinCryptoService svc = cryptoService;
                 if (svc == null) {
-                    throw new IllegalStateException("AIDL 服务未绑定");
+                    throw new IllegalStateException(R.string.service_not_bound+"");
                 }
 
                 SharedPreferences prefs = service.getRemotePreferences("sim_unlock");
@@ -1389,7 +1389,7 @@ public class MainActivity extends AppCompatActivity {
                     String pin = pins.get(i);
                     String cipher = svc.encryptPin(token, slot, pin);
                     if (cipher == null || !cipher.startsWith(PinCrypto.V2_PREFIX)) {
-                        throw new IllegalStateException("加密返回格式无效");
+                        throw new IllegalStateException(R.string.invalid_encrypted_return_format+"");
                     }
                     editor.putString("pin_enc_slot_" + slot, cipher);
                     updated++;
@@ -1411,7 +1411,7 @@ public class MainActivity extends AppCompatActivity {
                     updateFrameworkStatus(xposedService != null);
                     Toast.makeText(
                             MainActivity.this,
-                            "已加密保存（共更新 " + finalUpdated + " 张卡）",
+                            R.string.save_success + finalUpdated + +R.string.card+" ）",
                             Toast.LENGTH_SHORT
                     ).show();
                 });
@@ -1424,7 +1424,7 @@ public class MainActivity extends AppCompatActivity {
                     updateFrameworkStatus(xposedService != null);
                     Toast.makeText(
                             MainActivity.this,
-                            "加密保存失败：" + (t.getMessage() != null
+                            R.string.save_error + (t.getMessage() != null
                                     ? t.getMessage()
                                     : t.getClass().getSimpleName()),
                             Toast.LENGTH_LONG
@@ -1442,8 +1442,7 @@ public class MainActivity extends AppCompatActivity {
                 }
                 updateFrameworkStatus(xposedService != null);
                 Toast.makeText(
-                        MainActivity.this,
-                        "连接 SystemUI 加密服务超时，请确认模块已激活并勾选「系统界面」",
+                        MainActivity.this, R.string.connection_timed_out,
                         Toast.LENGTH_LONG
                 ).show();
             }));

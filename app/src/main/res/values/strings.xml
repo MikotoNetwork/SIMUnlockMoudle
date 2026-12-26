@@ -42,6 +42,20 @@ Built-in Font: Noto Sans SC (SIL OFL 1.1)</string>
     <string name="saved">Encrypted protection enabled (enter a new PIN to override)</string>
     <string name="saved_with_encryption">Saved with encryption</string>
     <string name="old_version_needs_to_be_saved_again">The old version needs to be saved again</string>
+    <string name="not_configured_txt">Not Configured</string>
+    <string name="sim_cleared">SIM Cleared</string>
+    <string name="configuration">Configuration</string>
+    <string name="clear_failed">Clear Failed</string>
+    <string name="The_PIN_length_should_be_4_to_8_digits">The PIN length should be 4 to 8 digits.</string>
+    <string name="no_input">No new PIN has been entered</string>
+    <string name="init_error">Unable to initialize control token</string>
+    <string name="service_not_bound">AIDL Service not bound</string>
+    <string name="invalid_encrypted_return_format">Invalid encrypted return format</string>
+    <string name="save_success">Saved with encryption (total updates</string>
+    <string name="card">activate a card</string>
+    <string name="save_error">Failed to save encryption</string>
+    <string name="connection_timed_out">Connection to the SystemUI encryption service timed out. Please ensure that the module is activated and that SystemUI is checked</string>
+
 
 
 
