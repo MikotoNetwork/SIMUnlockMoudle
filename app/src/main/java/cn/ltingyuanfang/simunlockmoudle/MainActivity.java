@@ -738,7 +738,12 @@ public class MainActivity extends AppCompatActivity {
             } else {
                 Toast.makeText(
                         this,
+<<<<<<< HEAD
                         isChecked ? getString(R.string.desktop_icons_have_been_hidden)
+=======
+                        isChecked
+                                ? getString(R.string.desktop_icons_have_been_hidden)
+>>>>>>> 46c88c7420de6e60e2130e4dd440823c01a96cf2
                                 : getString(R.string.desktop_icons_have_been_restored),
                         Toast.LENGTH_SHORT
                 ).show();
@@ -1044,9 +1049,17 @@ public class MainActivity extends AppCompatActivity {
         bgScrimView.setVisibility(hasCustomBg ? View.VISIBLE : View.GONE);
         bgResetBtn.setVisibility(hasCustomBg ? View.VISIBLE : View.GONE);
         bgScrimControlBox.setVisibility(hasCustomBg ? View.VISIBLE : View.GONE);
+<<<<<<< HEAD
         bgDescView.setText(hasCustomBg
                 ? getString(R.string.custom_album_background_applied)
                 : getString(R.string.Select_a_picture_from_the_photo_album_as_a_custom_background));
+=======
+        bgDescView.setText(
+                hasCustomBg
+                        ? getString(R.string.custom_album_background_applied)
+                        : getString(R.string.select_a_picture_from_the_photo_album_as_a_custom_background)
+        );
+>>>>>>> 46c88c7420de6e60e2130e4dd440823c01a96cf2
         applyBackgroundBlur();
         applyScrimAlpha();
         applyCardBackgrounds(hasCustomBg);
@@ -1256,7 +1269,12 @@ public class MainActivity extends AppCompatActivity {
                 statusDot.setBackground(createCircleDrawable(colorSuccess));
                 statusTitle.setText(R.string.module_has_been_activated);
                 String info = "API " + xposedService.getApiVersion()
+<<<<<<< HEAD
                         + " · " + getString(R.string.detected) + slotRows.size()
+=======
+                        + " ·  " + getString(R.string.detected)
+                        + slotRows.size()
+>>>>>>> 46c88c7420de6e60e2130e4dd440823c01a96cf2
                         + getString(R.string.a_card_slot);
                 try {
                     String fwName = xposedService.getFrameworkName();
@@ -1374,7 +1392,11 @@ public class MainActivity extends AppCompatActivity {
             if (pin.isEmpty()) {
                 continue;
             }
+<<<<<<< HEAD
             if (pin.length() < 4 || pin.length() > 8 || !pin.matches("\\d{4,8}")) {
+=======
+            if (pin.length() < 4 || pin.length() > 8) {
+>>>>>>> 46c88c7420de6e60e2130e4dd440823c01a96cf2
                 row.inputLayout.setError(getString(R.string.The_PIN_length_should_be_4_to_8_digits));
                 row.input.requestFocus();
                 Toast.makeText(
@@ -1440,7 +1462,11 @@ public class MainActivity extends AppCompatActivity {
                     updateFrameworkStatus(xposedService != null);
                     Toast.makeText(
                             MainActivity.this,
+<<<<<<< HEAD
                             getString(R.string.save_success) + finalUpdated + getString(R.string.card) + "）",
+=======
+                            getString(R.string.save_success) + finalUpdated + getString(R.string.card) + " ）",
+>>>>>>> 46c88c7420de6e60e2130e4dd440823c01a96cf2
                             Toast.LENGTH_SHORT
                     ).show();
                 });
