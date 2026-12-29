@@ -28,7 +28,7 @@
     <string name="about_the_module">关于模块</string>
     <string name="about_the_moudle_info">开发者：猫薄荷与风 · MikotoNetwork
 开源协议：Apache 2.0
-内置字体：Noto Sans SC (SIL OFL 1.1)</string>
+内置字体：文泉驿微米黑 (Apache 2.0 / GPLv3)</string>
     <string name="project_homepage">项目主页</string>
     <string name="github_repository">Github仓库</string>
     <string name="unable_to_open_the_link">无法打开链接：</string>
