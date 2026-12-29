@@ -1,3 +1,10 @@
 minApiVersion=102
 targetApiVersion=102
 staticScope=true
+id=cn.ltingyuanfang.simunlockmoudle
+name=SIM 自动解锁
+version=v3.8
+versionCode=29
+author=猫薄荷与风
+description=基于 libxposed API 102 的 SIM 卡 PIN 自动解锁模块，支持单双卡独立配置、Android Keystore / TEE 加密与 AIDL Binder 通信。
+updateJson=https://raw.githubusercontent.com/MikotoNetwork/SIMUnlockMoudle/main/update.json
