@@ -310,6 +310,8 @@ android {
 
     signingConfigs {
         getByName("debug") {
+            enableV1Signing = false
+            enableV2Signing = false
             enableV3Signing = true
             enableV4Signing = true
         }
@@ -320,7 +322,8 @@ android {
                 storePassword = keystoreProps.getProperty("storePassword")
                 keyAlias = keystoreProps.getProperty("keyAlias")
                 keyPassword = keystoreProps.getProperty("keyPassword")
-
+                 enableV1Signing = false
+                enableV2Signing = false
                 enableV3Signing = true
                 enableV4Signing = true
             }
